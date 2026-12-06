@@ -481,14 +481,41 @@ export async function getLiveSourcesForMatch({ matchId, h, a, date, t }) {
     deduped.push(l);
   }
 
+  // 直链可用性探测：把实测死链（403/404）沉到底部，可用的排前面。
+  // ⚠️ 探测有总预算，超时不再等待剩余线路 —— 不能让"质量优化"把首屏拖成 10 秒。
+  // 探测失败（超时）标 ok:null，不误判为死链，保留用户手动尝试的机会。
+  const { probeLines } = await import('../src/core/line-probe.js');
+  const probeTargets = deduped.filter(l => l.isDirect && l.url && /^https?:\/\//.test(l.url));
+  let probeResults = new Map();
+  try {
+    probeResults = await Promise.race([
+      probeLines(probeTargets.map(l => l.url), { timeoutMs: 2500, concurrency: 8 }),
+      new Promise(resolve => setTimeout(() => resolve(new Map()), 5000))
+    ]);
+  } catch {
+    // 探测本身失败不影响原有返回 —— 线路还是能手动点的
+  }
+  for (const l of deduped) {
+    const r = probeResults.get(l.url);
+    if (r) {
+      l.probeOk = r.ok;       // true=可用 / false=死链 / null=未知（超时）
+      l.probeReason = r.reason;
+    }
+  }
+
   const scoreLine = (l) => {
     const lid = String(l.id ?? '');
-    if (l.isDirect && /咪咕/i.test(l.name)) return 100;
-    if (l.isDirect && /中文|超清/i.test(l.name)) return 90;
-    if (l.isDirect && !lid.startsWith('tv-')) return 80;
-    if (lid.startsWith('tv-')) return 70;
-    if (l.kind === 'embed') return 50;
-    return 10;
+    // 探测明确的死链最先沉底；可用线路优先；未知（超时）保持原位置
+    if (l.probeOk === false) return -10;
+    let base;
+    if (l.isDirect && /咪咕/i.test(l.name)) base = 100;
+    else if (l.isDirect && /中文|超清/i.test(l.name)) base = 90;
+    else if (l.isDirect && !lid.startsWith('tv-')) base = 80;
+    else if (lid.startsWith('tv-')) base = 70;
+    else if (l.kind === 'embed') base = 50;
+    else base = 10;
+    if (l.probeOk === true) base += 20;
+    return base;
   };
 
   deduped.sort((a, b) => scoreLine(b) - scoreLine(a));

@@ -723,19 +723,19 @@ export default function PlayerStage({
         lines: linesRef.current,
         activeId: expectedLineId,
         attempts: autoSwitchRef.current.count,
-        maxAttempts: 2
+        maxAttempts: 4
       });
 
       if (!decision.switch) {
         setError(
-          decision.reason === 'exhausted' ? `${msg}（已自动尝试 2 条线路）` : msg
+          decision.reason === 'exhausted' ? `${msg}（已自动尝试 4 条线路）` : msg
         );
         return;
       }
 
       autoSwitchRef.current.count += 1;
       setError(null);
-      setLineNotice(`当前线路中断，已自动切换到备用线路（${autoSwitchRef.current.count}/2）`);
+      setLineNotice(`当前线路中断，已自动切换到备用线路（${autoSwitchRef.current.count}/4）`);
 
       setTimeout(() => {
         if (matchRef.current?.id !== currentMatch?.id) return;
@@ -896,8 +896,11 @@ export default function PlayerStage({
 
         // 进行中的比赛若抓到可用直链且尚未起播，自动选中第一条起播
         if (autoPlay && stateRef.current === 'live' && available.length > 0 && !activeLineIdRef.current) {
-          const direct = available.find(l => l.isDirect && l.url);
-          if (direct) selectLine(direct);
+          // 服务端已探测过线路可用性：优先选明确可用的直链，跳过探测到的死链。
+          // 全都没探测结果时退回原行为（第一条直链），不能因为探测失败就没有自动起播。
+          const direct = available.filter(l => l.isDirect && l.url && l.probeOk !== false);
+          const pick = direct.find(l => l.probeOk === true) || direct[0];
+          if (pick) selectLine(pick);
         }
       } catch (err) {
         if (seq !== fetchSeqRef.current) return;

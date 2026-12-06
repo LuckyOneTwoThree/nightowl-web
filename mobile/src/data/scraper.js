@@ -10,6 +10,7 @@
 
 import teamsData from '../shared/data/teams.json';
 import scraperAlias from '../shared/server/scraper-alias.json';
+import { probeLines } from '../shared/core/line-probe.js';
 
 // 带签名的央视/咪咕保底源不入移动端：它们含会话/IP 信息且必然过期，
 // 移动端用官方平台入口兜底。
@@ -466,13 +467,38 @@ export async function getLiveSourcesForMatch({ matchId, h, a, date, t, force = f
     deduped.push(l);
   }
 
+  // 直链可用性探测：实测线路可用率仅 40%（403/404/超时混杂），
+  // 死链沉底、可用优先。总预算 5s，超时放弃剩余探测，不拖慢首屏。
+  // ⚠️ 与桌面 server/scraper.js 同逻辑（verify-pipeline 监视）。
+  const probeTargets = deduped.filter(l => l.isDirect && l.url && /^https?:\/\//.test(l.url));
+  let probeResults = new Map();
+  try {
+    probeResults = await Promise.race([
+      probeLines(probeTargets.map(l => l.url), { timeoutMs: 2500, concurrency: 8 }),
+      new Promise(resolve => setTimeout(() => resolve(new Map()), 5000))
+    ]);
+  } catch {
+    // 探测失败不影响原有线路，用户仍可手动点
+  }
+  for (const l of deduped) {
+    const r = probeResults.get(l.url);
+    if (r) {
+      l.probeOk = r.ok;
+      l.probeReason = r.reason;
+    }
+  }
+
   const scoreLine = (l) => {
-    if (l.isDirect && /咪咕/i.test(l.name)) return 100;
-    if (l.isDirect && /中文|超清/i.test(l.name)) return 90;
-    if (l.isDirect && !l.id.startsWith('tv-')) return 80;
-    if (l.id.startsWith('tv-')) return 70;
-    if (l.kind === 'embed') return 50;
-    return 10;
+    if (l.probeOk === false) return -10;
+    let base;
+    if (l.isDirect && /咪咕/i.test(l.name)) base = 100;
+    else if (l.isDirect && /中文|超清/i.test(l.name)) base = 90;
+    else if (l.isDirect && !l.id.startsWith('tv-')) base = 80;
+    else if (l.id.startsWith('tv-')) base = 70;
+    else if (l.kind === 'embed') base = 50;
+    else base = 10;
+    if (l.probeOk === true) base += 20;
+    return base;
   };
 
   deduped.sort((a, b) => scoreLine(b) - scoreLine(a));

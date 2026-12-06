@@ -64,6 +64,27 @@ console.log('二、自动切换决策与次数上限');
 }
 
 console.log('');
+console.log('三、★ 服务端探测到的死链必须跳过');
+{
+  const mixed = [
+    { id: 'dead', url: 'https://a/dead.m3u8', isDirect: true, probeOk: false },
+    { id: 'ok', url: 'https://a/ok.m3u8', isDirect: true, probeOk: true },
+    { id: 'unknown', url: 'https://a/unknown.m3u8', isDirect: true, probeOk: null },
+    { id: 'dead2', url: 'https://a/dead2.m3u8', isDirect: true, probeOk: false }
+  ];
+  ok('★ 从死链切到下一条可用线路（不试死链）',
+    nextDirectLine(mixed, 'dead')?.id === 'ok',
+    nextDirectLine(mixed, 'dead')?.id);
+  ok('★ 探测超时（unknown）保留，不误判为死链',
+    nextDirectLine(mixed, 'ok')?.id === 'unknown',
+    nextDirectLine(mixed, 'ok')?.id);
+  ok('★ 全是死链 → 无备用可切',
+    nextDirectLine(mixed.filter(l => l.probeOk === false), 'dead') === null);
+  const decision = autoSwitchDecision({ lines: mixed, activeId: 'unknown', attempts: 0 });
+  ok('★ 切到下一条时跳过死链', decision.line?.id === 'ok', JSON.stringify(decision));
+}
+
+console.log('');
 console.log('────────────────────────────────────────────────────');
 console.log(`通过 ${pass} 项，失败 ${fail} 项`);
 if (fail > 0) {
