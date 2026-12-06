@@ -1,24 +1,24 @@
 {
   "_readme": "手机端数据管道是桌面端的手抄分支（存在有意差异）。本清单让差异可见：任一侧改动都会让 verify:pipeline 失败；确认两端仍等价后运行 npm run sync:pipeline -- --write 更新哈希。",
-  "generatedAt": "2026-11-17T06:37:47.796Z",
+  "generatedAt": "2026-12-06T14:56:37.220Z",
   "pairs": [
     {
       "desktop": "server/scores.js",
       "mobile": "mobile/src/data/sync/scores.js",
       "reason": "手机多 quickSyncTargets（72h 下拉快检）；共享函数应保持同口径",
-      "desktopSha": "601b8ee9b5a4c4d54ff0f2b461be5652d0564a5f5cebdb0a3c2c353e27d76a7b",
-      "mobileSha": "864cf2ccb77634c496d4791a913f6eb4d6cdc0aaab2bc69657d8457618ca014d",
-      "desktopLines": 627,
-      "mobileLines": 640
+      "desktopSha": "a9329a80179f1361a0831ce46e09482de165fb1f7174e3e7f4fe2f69f153a8a9",
+      "mobileSha": "b8fdfcf00f3f8ad3ba366d1ec0824ae6d71e2be66cab6e02e1d43a6e1cc7a70d",
+      "desktopLines": 709,
+      "mobileLines": 712
     },
     {
       "desktop": "server/sources/index.js",
       "mobile": "mobile/src/data/sync/sources.js",
       "reason": "端侧取数入口不同（桌面本地服务 / 手机直连 ESPN）",
-      "desktopSha": "2823bebcbc53df8e90581ed33f5c3bdc1bcb2b6ea763f130c278504da2936372",
-      "mobileSha": "393b9fe6cc8ed439c0b52cb28d6c49e1b0a97cc8f106403f59df8232a4ef1557",
-      "desktopLines": 257,
-      "mobileLines": 222
+      "desktopSha": "9c295b58c4fb04ec4478576d5db519c09de07afd76dc6b3ceb813dbb978ed171",
+      "mobileSha": "8029fe86adaf45a550ba5b2a466b7197398bbcd91a494e0784f175688ab4fa34",
+      "desktopLines": 274,
+      "mobileLines": 234
     },
     {
       "desktop": "server/sources/espn.js",

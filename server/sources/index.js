@@ -101,6 +101,23 @@ export async function fetchAllEvents({
     }
   }
 
+  /**
+   * 整季单文件请求优先于按日请求（稳定排序，同组顺序不变）。
+   *
+   * 为什么：副源 openfootball 一个请求就能拿全季（含所有 tbd 的真实开球时刻），
+   * 而主源 ESPN 要按日发上百个请求。原队列「按源分组串行」，ESPN 排在前面，
+   * 一旦它变慢吃满 90s 预算，副源连一个请求都发不出去 —— 实测 2026-12-06：
+   * espn 88/88 已耗尽预算、openfootball 0/0，"多源互为备份"形同虚设，
+   * 于是今晚 20 场 tbd 全清不掉、Hero 为空。
+   *
+   * ⚠️ 这**只改请求执行顺序**，不改 addEvents 的源优先级：
+   *    mergeCluster 仍按 order（espn 优先）选时间/比分，副源不会倒灌主源。
+   */
+  requests.sort((a, b) => {
+    const rank = unit => (unit.kind === 'season' ? 0 : 1);
+    return rank(a.unit) - rank(b.unit);
+  });
+
   // 串行 + 间隔 + 整轮硬时间预算：到达 maxDurationMs 后主动截断，且单次请求超时也受剩余预算约束
   for (let i = 0; i < requests.length; i++) {
     const remainingBudgetMs =

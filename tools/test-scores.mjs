@@ -1029,6 +1029,155 @@ console.log('十五、★ 字段级来源（内置更正能压过用户副本，
     `calls=${calls} truncated=${res.truncated} remaining=${res.remainingTargets}`);
 }
 
+/* ================================================================== */
+console.log('');
+console.log('二十一之二、★ 预算截断时副源整季请求必须先发（多源冗余不能被饿死）');
+{
+  const issued = [];
+  // 离线模拟：ESPN 按日慢请求 + openfootball 整季请求；预算只够 2 个。
+  // 若按源分组排队，2 个全是 ESPN 按日请求 → 副源零请求 → 今晚 tbd 清不掉。
+  await fetchAllEvents({
+    leagues: ['PL', 'PD'],
+    months: [],
+    targets: new Map([
+      ['PL', new Set(['20261201', '20261202', '20261203'])],
+      ['PD', new Set(['20261201', '20261202', '20261203'])]
+    ]),
+    order: ['espn', 'openfootball'],
+    delayMs: 0,
+    maxDurationMs: 100000,
+    runFetch: async (sid, league, unit) => {
+      issued.push(`${sid}:${league}:${unit.kind}`);
+      return [];
+    }
+  });
+  const kinds = issued.map(s => s.split(':')[2]);
+  const firstSeason = kinds.indexOf('season');
+  const firstDate = kinds.indexOf('date');
+  ok('★ 整季请求排在按日请求之前', firstSeason >= 0 && firstDate >= 0 && firstSeason < firstDate,
+    issued.slice(0, 8).join(' | '));
+  ok('整季请求数量 = 副源覆盖的联赛数（UCL 无副源）',
+    kinds.filter(k => k === 'season').length === 2,
+    `season=${kinds.filter(k => k === 'season').length}`);
+  ok('请求总数不变（只 reorder，不增删）', issued.length === 8,
+    `实际 ${issued.length}`);
+
+  // 合并层的源优先级不能被执行顺序改变：ESPN 时间仍胜过副源
+  const { mergeEvents } = await import('../server/sources/index.js');
+  const merged = mergeEvents([
+    { league: 'PL', homeId: 'ARS', awayId: 'CHE', kickoff: '2026-12-01T23:00',
+      kickoffTrusted: true, state: 'sched', source: 'openfootball', sources: ['openfootball'] },
+    { league: 'PL', homeId: 'ARS', awayId: 'CHE', kickoff: '2026-12-02T01:30',
+      kickoffTrusted: true, state: 'sched', source: 'espn', sources: ['espn'] }
+  ]);
+  ok('★ 副源先请求也不倒灌：合并仍取 ESPN 时间',
+    merged.merged[0]?.kickoff === '2026-12-02T01:30' && merged.merged[0]?.timeSource === 'espn',
+    JSON.stringify(merged.merged[0]));
+}
+
+/* ================================================================== */
+console.log('');
+console.log('二十二、★ 主源可修正「伪已确认」占位时间（英超整轮 23:00 导致直播时无比赛可看）');
+{
+  // 内置快照里英超每轮 10 场统一 23:00 且 tbd=false —— 从未被 ESPN 确认过的占位值。
+  const local = {
+    id: 'PL-15-MCI-CHE', l: 'PL', r: 15,
+    t: '2026-12-12T23:00', tbd: false, st: 'sched', h: 'MCI', a: 'CHE'
+  };
+  const espnEvent = {
+    league: 'PL', homeId: 'MCI', awayId: 'CHE',
+    kickoff: '2026-12-13T01:30', kickoffTrusted: true,
+    state: 'sched', sources: ['espn'], timeSource: 'espn'
+  };
+  const r1 = planPatches([espnEvent], [local]);
+  ok('★ ESPN 修正 2.5h 位移：接受', r1.patches.get(local.id)?.t === '2026-12-13T01:30',
+    JSON.stringify([...r1.patches]));
+
+  // 真实案例：HUL-TOT 本地 12-12 23:00，ESPN 12-15 04:00（53h）。
+  // 旧守卫一律拒绝 → 真实开球时应用判成「已结束待录」，Hero 为空。
+  const far = { ...local, id: 'PL-15-HUL-TOT', h: 'HUL', a: 'TOT' };
+  const farEvent = {
+    league: 'PL', homeId: 'HUL', awayId: 'TOT',
+    kickoff: '2026-12-15T04:00', kickoffTrusted: true,
+    state: 'sched', sources: ['espn'], timeSource: 'espn'
+  };
+  const r2 = planPatches([farEvent], [far]);
+  ok('★ ESPN 修正 53h 大位移：接受（旧守卫会拒绝）',
+    r2.patches.get(far.id)?.t === '2026-12-15T04:00',
+    JSON.stringify([...r2.patches]));
+  ok('主源修正不计入 timeRejected', r2.stats.timeRejected === 0,
+    JSON.stringify(r2.timeRejected));
+
+  // 副源仍不得把 ESPN 已确认的时间拉走（原守卫不能废）
+  const r3 = planPatches([{ ...farEvent, timeSource: 'openfootball', sources: ['openfootball'] }], [far]);
+  ok('★ 副源 53h 位移仍被拒绝（保住原守卫）',
+    !r3.patches.get(far.id)?.t && r3.stats.timeRejected === 1,
+    JSON.stringify([...r3.patches]));
+
+  // 跨簇同 id：副源在 ESPN 之后到达，不能倒灌覆盖主源时间
+  const r4 = planPatches([farEvent, {
+    ...farEvent, kickoff: '2026-12-15T02:00', timeSource: 'openfootball', sources: ['openfootball']
+  }], [far]);
+  ok('★ 主源优先：副源不倒灌覆盖', r4.patches.get(far.id)?.t === '2026-12-15T04:00',
+    JSON.stringify([...r4.patches]));
+
+  // 后到的副源即使带比分/状态，也不能把主源已写入的 t 抹掉（patches 必须按字段合并）
+  const r5 = planPatches([
+    { ...farEvent, state: 'done', homeScore: '2', awayScore: '1', scoreSource: 'espn' },
+    { ...farEvent, kickoff: '2026-12-15T02:00', timeSource: 'openfootball', sources: ['openfootball'],
+      state: 'done', homeScore: '2', awayScore: '1', scoreSource: 'openfootball' }
+  ], [far]);
+  ok('★ 后到副源补丁不抹掉主源时间与比分',
+    r5.patches.get(far.id)?.t === '2026-12-15T04:00' && r5.patches.get(far.id)?.sc === '2-1',
+    JSON.stringify([...r5.patches]));
+}
+
+/* ================================================================== */
+console.log('');
+console.log('二十三、★ 整轮统一时刻的伪已确认场次也按 ±3 天展开查询日');
+{
+  const now = ts('2026-12-11T12:00');
+  const mk = (id, t, rest = {}) => ({
+    id, l: 'PL', r: 15, t, tbd: false, st: 'sched', h: id, a: 'X', ...rest
+  });
+  // 英超第 15 轮：10 场全部 12-12 23:00（占位）；真实比赛日散布 12-13/14/15
+  const placeholderRound = Array.from({ length: 10 }, (_, i) => mk(`PL-15-${i}`, '2026-12-12T23:00'));
+  const targets = activeSyncTargets(placeholderRound, now);
+  const dates = [...(targets.get('PL') || [])].sort();
+  ok('★ 伪已确认场次覆盖真实比赛日（12-13/14/15）',
+    dates.includes('20261212') && dates.includes('20261213') && dates.includes('20261214') && dates.includes('20261215'),
+    dates.join(','));
+  ok('展开半径恰为 ±3 天（7 个日期）', dates.length === 7, `${dates.length}: ${dates.join(',')}`);
+
+  // 时刻各异的正常轮次不该被误判成占位、不额外放大请求
+  const realRound = [
+    mk('PL-15-A', '2026-12-10T20:30'), mk('PL-15-B', '2026-12-11T23:00'),
+    mk('PL-15-C', '2026-12-12T01:30'), mk('PL-15-D', '2026-12-12T22:00'),
+    mk('PL-15-E', '2026-12-13T01:30')
+  ];
+  const tight = [...(activeSyncTargets(realRound, now).get('PL') || [])];
+  // 只有「刚完赛缺分」的 ±1 天（12-09~12-11）；不应出现 ±3 天展开（12-07 / 12-15）。
+  ok('★ 真实离散时刻不放大查询日（无 ±3 展开）',
+    tight.length <= 4 && !tight.includes('20261207') && !tight.includes('20261215'),
+    `${tight.length}: ${tight.join(',')}`);
+
+  // ⚠️ 误伤边界：真实赛程也有整轮统一时刻，不能当占位。
+  // UCL 第 8 轮 18 场全 04:00、德甲末轮 9 场全 21:30，均经 ESPN 验证为真实开球时刻。
+  const ucl = Array.from({ length: 18 }, (_, i) => ({
+    id: `UCL-8-${i}`, l: 'UCL', r: 8, t: '2027-01-28T04:00', tbd: false, st: 'sched', h: `T${i}`, a: 'X'
+  }));
+  const uclDates = [...(activeSyncTargets(ucl, ts('2027-01-28T00:00')).get('UCL') || [])];
+  ok('★ 欧冠整轮 04:00 是真实时刻，不误判为占位', uclDates.length === 1,
+    `${uclDates.length}: ${uclDates.join(',')}`);
+
+  const bl = Array.from({ length: 9 }, (_, i) => ({
+    id: `BL-34-${i}`, l: 'BL', r: 34, t: '2027-05-22T21:30', tbd: false, st: 'sched', h: `T${i}`, a: 'X'
+  }));
+  const blDates = [...(activeSyncTargets(bl, ts('2027-05-22T12:00')).get('BL') || [])];
+  ok('★ 德甲末轮 21:30 是真实时刻，不误判为占位', blDates.length === 1,
+    `${blDates.length}: ${blDates.join(',')}`);
+}
+
 console.log('');
 console.log('────────────────────────────────────────────────────');
 console.log(`通过 ${pass} 项，失败 ${fail} 项`);if (fail > 0) {

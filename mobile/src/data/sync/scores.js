@@ -147,6 +147,51 @@ export function autoBackfillDays(fixtures = [], backfillDays = 0, now = Date.now
 }
 
 /**
+ * 整轮共用同一时刻的「伪已确认」场次
+ *
+ * 内置快照里英超每轮 10 场都被写成同一个周六 23:00，且 tbd=false —— 这不是真实开球时刻，
+ * 只是生成快照时的占位值（tbd 只标给了德西意法，英超被当成「时间已确认」）。
+ * 后果：activeSyncTargets 原本只按本地 t 查一天，真实开球日（实测最多相差 53h）永远不进查询；
+ * 等占位时刻过去后，界面先把场次判成「已结束待录」，保鲜才回查到真实时间 —— 用户已经错过直播。
+ *
+ * 判据（三条同时成立）：同联赛同轮 ≥3 场同一时刻占 ≥50%；该时刻是已知占位钟点
+ * （英超 23:00 / 其余 02:00、04:00）；联赛本身有整轮占位历史（PL/PD/SA/BL/FL）。
+ * 真实赛程也有整轮统一时刻（UCL 第 8 轮全 04:00、德甲末轮全 21:30，均经 ESPN 验证），
+ * 只看「同一时刻」会误判并白查 ±3 天。
+ * ⚠️ 与桌面 server/scores.js 保持同逻辑（由 verify-pipeline 监视哈希）。
+ */
+const PLACEHOLDER_CLOCKS_BY_LEAGUE = {
+  PL: new Set(['23:00']),
+  PD: new Set(['02:00', '04:00']),
+  SA: new Set(['02:00', '04:00']),
+  BL: new Set(['02:00', '04:00']),
+  FL: new Set(['02:00', '04:00'])
+};
+
+function suspectPlaceholderIds(fixtures = []) {
+  const rounds = new Map();
+  for (const m of fixtures) {
+    if (!m || m.st !== 'sched' || m.tbd || !m.t || !Number.isFinite(ts(m.t))) continue;
+    if (!PLACEHOLDER_CLOCKS_BY_LEAGUE[m.l]) continue;
+    const k = `${m.l}|${m.r}`;
+    if (!rounds.has(k)) rounds.set(k, { total: 0, times: new Map() });
+    const g = rounds.get(k);
+    g.total++;
+    g.times.set(m.t, (g.times.get(m.t) || 0) + 1);
+  }
+  const ids = new Set();
+  for (const m of fixtures) {
+    if (!m || m.st !== 'sched' || m.tbd || !m.t) continue;
+    if (!PLACEHOLDER_CLOCKS_BY_LEAGUE[m.l]?.has(String(m.t).slice(11))) continue;
+    const g = rounds.get(`${m.l}|${m.r}`);
+    if (!g || g.total < 3) continue;
+    const n = g.times.get(m.t) || 0;
+    if (n >= 3 && n / g.total >= 0.5) ids.add(m.id);
+  }
+  return ids;
+}
+
+/**
  * 增量未同步精准目标：
  * 铁律：**已完赛（st === 'done' 且已有比分）的记录坚决不再重复同步**。
  *
@@ -167,6 +212,9 @@ export function activeSyncTargets(fixtures = [], nowTs = Date.now(), opts = {}) 
   // 常态同步用默认 3 天守卫防止积压放大请求；只在数据快照落后或手动回填时调大。
   const backfillDays = Math.max(0, Number(opts.backfillDays) || 0);
   const tbdFloorDays = Math.max(TBD_EXPAND_DAYS, backfillDays);
+  // 「tbd=false 但整轮同一时刻」也是占位（英超快照如此），一并按 tbd 展开查询日。
+  // 只算一次，不在循环里对全表反复扫描。
+  const suspectTimes = suspectPlaceholderIds(fixtures);
 
   for (const m of fixtures) {
     // 已同步完赛比分的记录，100% 排除，绝不重复同步
@@ -214,7 +262,10 @@ export function activeSyncTargets(fixtures = [], nowTs = Date.now(), opts = {}) 
       // 只对「占位日仍可能覆盖真实比赛日」的场次展开 —— ESPN 在开球前数日就公布真实时间，
       // 此时占位日在未来或临近。占位日已过去很久仍为 tbd 的场次（积压），展开窗口早已整体
       // 落在过去，再查也查不到，反而把每个这种场次的 1 个请求永久放大成 7 个，拖慢整轮同步。
-      if (m.tbd && t >= nowTs - tbdFloorDays * 86400000) {
+      if (
+        (m.tbd || suspectTimes.has(m.id)) &&
+        t >= nowTs - tbdFloorDays * 86400000
+      ) {
         for (let i = 1; i <= TBD_EXPAND_DAYS; i++) {
           add(t - i * 86400000);
           add(t + i * 86400000);
@@ -330,6 +381,8 @@ export function planPatches(merged, fixtures, conflicts = []) {
   const incompleteScore = [];
   /** 被拒绝的大幅时间位移（副源想改已确认的时间）：暴露出来，不静默 */
   const timeRejected = [];
+  /** 同一 id 跨簇收到多条时间补丁时，记住来源以便主源优先（不副源倒灌） */
+  const timePatches = new Map();
   const stats = {
     done: 0, timeUpdated: 0, tbdCleared: 0, pp: 0,
     skippedLive: 0, noCounterpart: 0, scoreFromSecondary: 0,
@@ -428,16 +481,31 @@ export function planPatches(merged, fixtures, conflicts = []) {
       /**
        * 但「可信」不等于「可覆盖」：ESPN 当轮没查那一天时，簇里只剩 openfootball，
        * 它的 date 会把**已由 ESPN 确认过**的时间改错（实测 FL-9-LOR-BRT 被推走 48h）。
-       * 规则：已确认（tbd !== true）的时间不接受 >6h 位移，除非真改期（canReschedule / pp）。
+       *
+       * ⚠️ 6h 守卫必须按来源分级（2026-12-06 实测）：内置快照里英超整轮 10 场统一 23:00
+       *   且 tbd=false，这是从未被 ESPN 确认过的占位值。主源 ESPN 回来修正 23–53h 位移
+       *   若被一律拒绝，真实开球时应用仍判成「已结束待录」，Hero 为空、无比赛可看。
+       *   主源（DEFAULT_ORDER[0] = espn）放行至 4 天匹配窗口；副源仍守 6h。
        */
       const CONFIRMED_TIME_SHIFT_MS = 6 * 3600000;
-      const confirmed = best.tbd !== true;
+      const timeSource = e.timeSource || e.sources?.[0] || e.source;
+      const fromPrimary = timeSource === DEFAULT_ORDER[0];
+      const confirmed = best.tbd !== true && !fromPrimary;
       const shiftMs = Math.abs(ts(e.kickoff) - ts(best.t));
       const bigShift = confirmed && Number.isFinite(shiftMs) && shiftMs > CONFIRMED_TIME_SHIFT_MS;
       if (!bigShift || canReschedule || e.state === 'pp') {
-        patch.t = e.kickoff;
-        stats.timeUpdated++;
-        if (best.tbd) stats.tbdCleared++;
+        // 跨簇同 id 时主源优先：副源即使位移 ≤6h 也不许盖掉主源刚写下的时间。
+        const prev = timePatches.get(best.id);
+        const rank = s => {
+          const i = DEFAULT_ORDER.indexOf(s);
+          return i < 0 ? DEFAULT_ORDER.length : i;
+        };
+        if (!prev || rank(timeSource) < rank(prev.timeSource)) {
+          patch.t = e.kickoff;
+          timePatches.set(best.id, { timeSource });
+          stats.timeUpdated++;
+          if (best.tbd) stats.tbdCleared++;
+        }
       } else {
         stats.timeRejected++;
         timeRejected.push({
@@ -476,7 +544,11 @@ export function planPatches(merged, fixtures, conflicts = []) {
       stats.roundFixed++;
     }
 
-    if (Object.keys(patch).length) patches.set(best.id, patch);
+    // 同一 id 可能被多个簇命中（跨源时间差 >48h 时不合并）。必须**合并字段**而不是覆盖，
+    // 否则后到的副源补丁即使时间被守卫挡下，也会把先到的主源 t/sc/st 整个抹掉。
+    if (Object.keys(patch).length) {
+      patches.set(best.id, { ...(patches.get(best.id) || {}), ...patch });
+    }
   }
 
   return { patches, stats, unmatched, conflicts, incompleteScore, timeRejected };

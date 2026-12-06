@@ -86,6 +86,18 @@ export async function fetchAllEvents({ leagues, months, targets, targetDates, se
     }
   }
 
+  /**
+   * 整季单文件请求优先于按日请求（稳定排序，同组顺序不变）。
+   * 副源 openfootball 一个请求拿全季，ESPN 要按日发上百个。
+   * 原队列按源分组串行，ESPN 吃满预算后副源零请求，"多源互为备份"失效。
+   * ⚠️ 只改执行顺序，不改 mergeCluster 的源优先级（仍按 order，espn 优先）。
+   * 与桌面 server/sources/index.js 同逻辑（verify-pipeline 监视）。
+   */
+  requests.sort((a, b) => {
+    const rank = unit => (unit.kind === 'season' ? 0 : 1);
+    return rank(a.unit) - rank(b.unit);
+  });
+
   // 串行 + 间隔：避免打爆上游（旧项目因并发过高被封过 IP）
   let skipped = 0;
   for (let i = 0; i < requests.length; i++) {
