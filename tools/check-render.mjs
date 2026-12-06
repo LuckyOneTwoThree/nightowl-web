@@ -41,6 +41,23 @@ const DIST = resolve(ROOT, 'dist');
 const PRELOAD = resolve(ROOT, 'electron/preload.cjs');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 
+/**
+ * 轮询等待条件成立（而不是固定 sleep）。
+ *
+ * 为什么：mac runner 高负载下 React 懒加载视图的挂载可远超 300ms，固定等待会假红
+ * （2026-12-06 v0.2.7 mac job：「我的看台」四个 has* 全 false，本地同代码 93/93 全过）。
+ * 轮询上限 3s —— 真有回归时仍会在 3s 后失败并给出同样的 detail，不会掩盖问题。
+ */
+async function waitFor(fn, { timeoutMs = 3000, intervalMs = 100 } = {}) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const value = await fn();
+    if (value) return value;
+    if (Date.now() >= deadline) return value;
+    await sleep(intervalMs);
+  }
+}
+
 /** 选择一个明确仍在未来的场次，避免赛后数据更新后把「指数」断言误判成完赛行。 */
 const repoFixtures = JSON.parse(readFileSync(resolve(ROOT, 'src/data/fixtures.json'), 'utf8'));
 /** 人造场景按联赛取队（不写死球队 id，赛季换血后不会静默失效） */
@@ -1420,8 +1437,9 @@ app.whenReady().then(async () => {
         return !!tab;
       })()
     `);
-    await sleep(300);
-    const meViewCheck = await win.webContents.executeJavaScript(`
+    // mac runner 高负载下懒加载视图挂载可能远超 300ms —— 轮询到内容出现再断言，
+    // 避免"页面还没渲染完就判红"的假失败（本地同代码 93/93 全过）。
+    const readMeView = () => win.webContents.executeJavaScript(`
       (() => {
         const text = document.body.innerText || '';
         return {
@@ -1434,6 +1452,13 @@ app.whenReady().then(async () => {
         };
       })()
     `);
+    const meViewCheck = await waitFor(
+      async () => {
+        const v = await readMeView();
+        return v.hasHeading && v.hasWatchLater && v.hasDiary && v.hasTeams && v.hasSync ? v : null;
+      },
+      { timeoutMs: 3000 }
+    ) || await readMeView();
     ok('★ 「我的看台」第四主视图渲染完整且无横向溢出',
       meViewCheck.hasHeading && meViewCheck.hasWatchLater && meViewCheck.hasDiary &&
         meViewCheck.hasTeams && meViewCheck.hasSync && meViewCheck.overflow <= 1,
