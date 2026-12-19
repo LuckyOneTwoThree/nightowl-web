@@ -15,7 +15,7 @@
  *   注意 .cjs 后缀是必须的 —— 否则会被 "type":"module" 当成 ESM。
  */
 
-const { app, BrowserWindow, dialog, ipcMain, shell, Notification, Tray, Menu, nativeImage } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, shell, session, Notification, Tray, Menu, nativeImage } = require('electron');
 const { CSP_POLICY } = require('./csp.cjs');
 const path = require('node:path');
 const fs = require('node:fs');
@@ -26,7 +26,74 @@ const HOST = '127.0.0.1';
 let httpServer = null;
 let appPort = PORT_CANDIDATES[0];
 let mainWindow = null;
+let watchWindow = null;
+let watchSessionConfigured = false;
 let tray = null;
+
+const AD_HOST_PATTERNS =
+  /doubleclick\.net|googlesyndication\.com|googleadservices\.com|adservice\.google\.|popads\.net|popcash\.net|wpnxiswpuyrfn\.icu|vbcojhroxkoaf\.online|adsrvr\.org|exoclick\.com|juicyads\.com|propellerads\.com/i;
+
+function ensureWatchSession() {
+  if (watchSessionConfigured) return;
+  watchSessionConfigured = true;
+  const watchSession = session.fromPartition('persist:watch-viewer');
+  watchSession.webRequest.onBeforeRequest((details, callback) => {
+    try {
+      const host = new URL(details.url).hostname;
+      if (AD_HOST_PATTERNS.test(host)) {
+        callback({ cancel: true });
+        return;
+      }
+    } catch {
+      /* ignore invalid URL */
+    }
+    callback({});
+  });
+}
+
+function openWatchWindow(url, title) {
+  if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) return false;
+  try {
+    ensureWatchSession();
+    const safeTitle = String(title || '夜猫看台 · 纯净观赛窗').trim().slice(0, 80) || '夜猫看台 · 纯净观赛窗';
+    if (!watchWindow || watchWindow.isDestroyed()) {
+      watchWindow = new BrowserWindow({
+        width: 1280,
+        height: 760,
+        minWidth: 800,
+        minHeight: 500,
+        backgroundColor: '#0b0e13',
+        autoHideMenuBar: true,
+        title: safeTitle,
+        icon: path.join(__dirname, '../build/icon.png'),
+        webPreferences: {
+          partition: 'persist:watch-viewer',
+          sandbox: true,
+          contextIsolation: true,
+          nodeIntegration: false
+        }
+      });
+      watchWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+      watchWindow.on('closed', () => {
+        watchWindow = null;
+      });
+    } else {
+      watchWindow.setTitle(safeTitle);
+    }
+
+    const loadOpts = /sportsteam|taifood-blog/i.test(url)
+      ? { httpReferrer: 'https://www.88kanqiu.net/' }
+      : undefined;
+    void watchWindow.loadURL(url, loadOpts);
+    if (watchWindow.isMinimized()) watchWindow.restore();
+    watchWindow.show();
+    watchWindow.focus();
+    return true;
+  } catch (err) {
+    console.warn('[main] 打开纯净观赛窗失败:', err?.message || err);
+    return false;
+  }
+}
 /** 真正退出（托盘菜单「退出」/ 系统关机）时为 true，用于放行 close 事件 */
 let isQuitting = false;
 
@@ -230,6 +297,9 @@ function createWindow({ hidden = false } = {}) {
     }
   });
   mainWindow.on('closed', () => {
+    if (watchWindow && !watchWindow.isDestroyed()) {
+      watchWindow.close();
+    }
     mainWindow = null;
     savedNormalBounds = null;
   });
@@ -478,6 +548,7 @@ handleAuthorized('win:open-external', async (_event, url) => {
     return false;
   }
 });
+handleAuthorized('win:open-watch-window', async (_event, url, title) => openWatchWindow(url, title));
 
 /**
  * 系统通知（赛前 / 进球红牌 / 终场）

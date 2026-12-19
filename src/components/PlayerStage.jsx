@@ -12,6 +12,8 @@ import MatchCanvas from './MatchCanvas.jsx';
 import RecapTimeline from './RecapTimeline.jsx';
 import { locateSection } from './locate.js';
 import { openExternal } from '../lib/openExternal.js';
+import { copyText } from '../lib/clipboard.js';
+import { toast } from '../lib/toast.js';
 import { sourceUrlFor } from '../core/watch-sources.js';
 import { eventKey, shouldNotifyEvent } from '../core/live-events.js';
 import { liveEventNotification, fullTimeNotification } from '../core/notifications.js';
@@ -120,9 +122,25 @@ function Notice({ n }) {
 const LineButton = memo(function LineButton({ l, compact = false, active, onSelect, suffix = null, memory = null }) {
   const failed = !!memory?.failedRecently;
   const lastOk = !!memory && memory.lastOkAt > 0 && !failed;
+  const mbpsText = l.probeBitrateKbps ? `${(l.probeBitrateKbps / 1000).toFixed(1)}M` : '';
+  const qualityBadge = l.probeQualityLabel
+    ? mbpsText
+      ? `${l.probeQualityLabel} ${mbpsText}`
+      : l.probeQualityLabel
+    : mbpsText;
+  const isHighTier = l.probeQualityTier === '4k' || l.probeQualityTier === 'bluray';
+
+  const canInAppWatch = typeof window !== 'undefined' && Boolean(window.desktop?.openWatchWindow);
+
   const title = [
     l.name,
     suffix ? `(${suffix})` : '',
+    qualityBadge ? `· 实测 ${qualityBadge}` : '',
+    !l.isDirect
+      ? canInAppWatch
+        ? '· 在应用内纯净观赛窗打开（已屏蔽弹窗广告）'
+        : '· 需跳转外部浏览器观看'
+      : '',
     failed ? `· 本次失败：${memory.failReason || '起播失败'}` : '',
     lastOk ? '· 上次可用' : '',
     memory ? `· 本机 ${memory.successes}/${memory.attempts} 次成功` : ''
@@ -150,16 +168,34 @@ const LineButton = memo(function LineButton({ l, compact = false, active, onSele
         {suffix && <span className="shrink-0 text-text-faint">· {suffix}</span>}
       </span>
       {compact ? (
-        failed ? (
-          <span className="h-1 w-1 shrink-0 rounded-full bg-danger" title="本次失败" />
-        ) : lastOk ? (
-          <span className="h-1 w-1 shrink-0 rounded-full bg-resource" title="上次可用" />
-        ) : null
+        <span className="flex shrink-0 items-center gap-1">
+          {qualityBadge && (
+            <span className={isHighTier ? 'font-medium text-accent' : 'text-text-faint'}>{qualityBadge}</span>
+          )}
+          {!l.isDirect && <IconExternal size={10} className="shrink-0 text-text-faint" />}
+          {failed ? (
+            <span className="h-1 w-1 shrink-0 rounded-full bg-danger" title="本次失败" />
+          ) : lastOk ? (
+            <span className="h-1 w-1 shrink-0 rounded-full bg-resource" title="上次可用" />
+          ) : null}
+        </span>
       ) : (
         <span className="flex shrink-0 items-center gap-1">
           {failed && <span className="text-danger">本次失败</span>}
           {lastOk && <span className="text-resource">上次可用</span>}
-          <Meta>{l.isDirect ? '直链' : '内嵌'}</Meta>
+          {qualityBadge && (
+            <span className={isHighTier ? 'font-medium text-accent' : 'text-text-muted'}>{qualityBadge}</span>
+          )}
+          {l.isDirect ? (
+            <Meta>直链</Meta>
+          ) : canInAppWatch ? (
+            <Meta>独立窗</Meta>
+          ) : (
+            <Meta className="inline-flex items-center gap-0.5">
+              <IconExternal size={10} />
+              外链
+            </Meta>
+          )}
         </span>
       )}
     </button>
@@ -185,7 +221,12 @@ function OfficialLinks({ sources, match, limit = 99, replay = false }) {
                 : s.note || s.homeUrl
             }
             onClick={e => {
-              if (window.desktop?.openExternal && url) {
+              if (window.desktop?.openWatchWindow && url) {
+                e.preventDefault();
+                void window.desktop.openWatchWindow(url, s.name).then(ok => {
+                  if (!ok) void openExternal(url, s.name);
+                });
+              } else if (window.desktop?.openExternal && url) {
                 e.preventDefault();
                 void openExternal(url, s.name);
               }
@@ -413,9 +454,11 @@ export default function PlayerStage({
   const [theaterMode, setTheaterMode] = useState(false);
   const [theaterLinesExpanded, setTheaterLinesExpanded] = useState(false);
   const [aspectRatio, setAspectRatio] = useState(16 / 9);
+  const [videoMeta, setVideoMeta] = useState(null);
   // biome-ignore lint/correctness/useExhaustiveDependencies: 换场把画面比例复位；body 只调 setState
   useEffect(() => {
     setAspectRatio(16 / 9);
+    setVideoMeta(null);
   }, [match?.id]);
 
   const [streamUrl, setStreamUrl] = useState(null);
@@ -597,6 +640,7 @@ export default function PlayerStage({
     fetchSeqRef.current += 1;
     setStreamUrl(null);
     setStreamKind(null);
+    setVideoMeta(null);
     setActiveLineId(null);
     setError(null);
   }, []);
@@ -663,7 +707,12 @@ export default function PlayerStage({
         setError(`起播失败：${e.message}`);
       }
     } else if (line.url) {
-      void openExternal(line.url, line.name);
+      if (window.desktop?.openWatchWindow) {
+        const opened = await window.desktop.openWatchWindow(line.url, line.name);
+        if (!opened) void openExternal(line.url, line.name);
+      } else {
+        void openExternal(line.url, line.name);
+      }
     }
   }, []);
 
@@ -1158,6 +1207,28 @@ export default function PlayerStage({
 
   const stageControls = (
     <>
+      {streamUrl && videoMeta?.width && videoMeta?.height && (
+        <span
+          title="当前视频流真实分辨率"
+          className="hidden sm:inline-flex rounded bg-white/[0.08] px-1.5 py-0.5 font-num text-2xs tabular-nums text-text-secondary"
+        >
+          {videoMeta.width}×{videoMeta.height}
+        </span>
+      )}
+      {streamUrl && (
+        <button
+          type="button"
+          onClick={async () => {
+            const ok = await copyText(streamUrl);
+            if (ok) toast.success('已复制直链，可粘贴到 IINA / mpv 播放');
+            else toast.error('复制直链失败');
+          }}
+          title="复制当前直播直链（可用于 IINA / mpv / PotPlayer 硬解播放）"
+          className="inline-flex h-6 items-center justify-center rounded-md bg-white/[0.08] px-1.5 text-2xs text-text-secondary transition-colors hover:bg-white/[0.16] hover:text-text-primary focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none"
+        >
+          复制直链
+        </button>
+      )}
       {sleepDeadlineTs && (
         <button
           type="button"
@@ -1226,6 +1297,7 @@ export default function PlayerStage({
             kind={streamKind}
             onError={handlePlayerError}
             onAspectRatio={setAspectRatio}
+            onVideoMeta={setVideoMeta}
             onReady={handlePlayerReady}
             onFirstPlay={handleFirstPlay}
           />
