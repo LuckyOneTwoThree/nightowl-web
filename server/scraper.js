@@ -27,12 +27,85 @@ const ROOT = resolve(__dirname, "..");
  * 仓库只保留 server/tv-channels.example.json 作模板。
  * 文件缺失时返回空数组 —— 保底能力自然降级，不影响聚合站线路。
  */
+const SPORTS_CHANNEL_RE =
+  /CCTV-?5|体育|咪咕|五星|广东体育|英超|西甲|意甲|德甲|法甲|欧冠|Sky\s*Sports|TNT\s*Sports|DAZN|ESPN|BeIN|Sport|Football|Soccer/i;
+
+/**
+ * 解析本地 IPTV / M3U 播放列表为保底频道对象
+ * @param {string} text M3U 文本内容
+ * @param {{ filterSports?: boolean }} opts
+ * @returns {Array<{id:string, name:string, url:string, kind:string, isDirect:boolean, tag:string}>}
+ */
+export function parseM3uPlaylist(text, { filterSports = true } = {}) {
+  const lines = String(text || '')
+    .split(/\r?\n/)
+    .map(s => s.trim())
+    .filter(Boolean);
+
+  const out = [];
+  let pendingName = '';
+  let pendingGroup = '';
+
+  for (const line of lines) {
+    if (line.startsWith('#EXTINF:')) {
+      const grpM = /group-title="([^"]*)"/i.exec(line);
+      pendingGroup = grpM ? grpM[1].trim() : '';
+      const commaIdx = line.lastIndexOf(',');
+      pendingName = commaIdx >= 0 ? line.slice(commaIdx + 1).trim() : '';
+      continue;
+    }
+    if (line.startsWith('#')) continue;
+    if (!/^https?:\/\//i.test(line)) {
+      pendingName = '';
+      pendingGroup = '';
+      continue;
+    }
+
+    const rawName = pendingName || pendingGroup || 'IPTV 体育频道';
+    const isSports = SPORTS_CHANNEL_RE.test(rawName) || SPORTS_CHANNEL_RE.test(pendingGroup);
+    if (!filterSports || isSports) {
+      out.push({
+        id: `m3u-${out.length + 1}`,
+        name: `IPTV · ${rawName}`,
+        url: line,
+        kind: 'm3u8',
+        isDirect: true,
+        tag: rawName.slice(0, 16)
+      });
+    }
+    pendingName = '';
+    pendingGroup = '';
+  }
+
+  return out;
+}
+
 function loadTvChannels() {
   try {
     const raw = readFileSync(resolve(ROOT, "server/tv-channels.local.json"), "utf8");
     const parsed = JSON.parse(raw);
     const list = Array.isArray(parsed) ? parsed : parsed.channels;
-    return Array.isArray(list) ? list.filter(c => c && c.id && c.url) : [];
+    const result = Array.isArray(list) ? list.filter(c => c && c.id && c.url) : [];
+
+    const m3uFiles = !Array.isArray(parsed) && Array.isArray(parsed.m3uFiles) ? parsed.m3uFiles : [];
+    const seen = new Set(result.map(c => c.url));
+    for (const filePath of m3uFiles) {
+      if (typeof filePath !== 'string' || !filePath.trim()) continue;
+      try {
+        const abs = resolve(ROOT, filePath.trim());
+        const m3uText = readFileSync(abs, "utf8");
+        for (const ch of parseM3uPlaylist(m3uText, { filterSports: true })) {
+          if (!seen.has(ch.url)) {
+            seen.add(ch.url);
+            result.push(ch);
+          }
+        }
+      } catch {
+        /* 单个 M3U 文件缺失或不可读不影响其他频道 */
+      }
+    }
+
+    return result;
   } catch {
     return [];
   }
@@ -280,7 +353,13 @@ export async function fetchGameSources(gameId, force = false) {
     } else if (streamUrl.endsWith(".m3u8") || streamUrl.includes(".m3u8?")) {
       isDirect = true;
       kind = "m3u8";
-    } else if (streamUrl.includes("embed.st") || streamUrl.includes("sportsteam368.com")) {
+    } else if (
+      streamUrl.includes("embed.st") ||
+      streamUrl.includes("sportsteam") ||
+      streamUrl.includes("taifood-blog") ||
+      streamUrl.includes("/embed/") ||
+      streamUrl.includes("/play/")
+    ) {
       kind = "embed";
     }
 
@@ -500,9 +579,15 @@ export async function getLiveSourcesForMatch({ matchId, h, a, date, t }) {
     if (r) {
       l.probeOk = r.ok;       // true=可用 / false=死链 / null=未知（超时）
       l.probeReason = r.reason;
+      if (r.width) l.probeWidth = r.width;
+      if (r.height) l.probeHeight = r.height;
+      if (r.bitrateKbps) l.probeBitrateKbps = r.bitrateKbps;
+      if (r.qualityTier) l.probeQualityTier = r.qualityTier;
+      if (r.qualityLabel) l.probeQualityLabel = r.qualityLabel;
     }
   }
 
+  const QUALITY_BONUS = { '4k': 35, bluray: 25, '1080p': 15, hd: 5 };
   const scoreLine = (l) => {
     const lid = String(l.id ?? '');
     // 探测明确的死链最先沉底；可用线路优先；未知（超时）保持原位置
@@ -510,11 +595,14 @@ export async function getLiveSourcesForMatch({ matchId, h, a, date, t }) {
     let base;
     if (l.isDirect && /咪咕/i.test(l.name)) base = 100;
     else if (l.isDirect && /中文|超清/i.test(l.name)) base = 90;
-    else if (l.isDirect && !lid.startsWith('tv-')) base = 80;
-    else if (lid.startsWith('tv-')) base = 70;
+    else if (l.isDirect && !lid.startsWith('tv-') && !lid.startsWith('m3u-')) base = 80;
+    else if (lid.startsWith('tv-') || lid.startsWith('m3u-')) base = 70;
     else if (l.kind === 'embed') base = 50;
     else base = 10;
-    if (l.probeOk === true) base += 20;
+    if (l.probeOk === true) {
+      base += 20;
+      base += QUALITY_BONUS[l.probeQualityTier] || 0;
+    }
     return base;
   };
 

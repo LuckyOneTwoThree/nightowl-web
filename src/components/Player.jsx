@@ -70,6 +70,7 @@ export default function Player({
   onLoadStart,
   theme = null,
   onAspectRatio = null,
+  onVideoMeta = null,
   onReady = null,
   onFirstPlay = null
 }) {
@@ -116,7 +117,7 @@ export default function Player({
               try {
                 hlsRef.current?.destroy?.();
               } catch {}
-              const hls = new Hls({ enableWorker: true, lowLatencyMode: true });
+              const hls = new Hls({ enableWorker: true, lowLatencyMode: true, capLevelToPlayerSize: false });
               hls.on(Hls.Events.ERROR, (_evt, data) => {
                 if (data?.fatal) {
                   onError?.(`HLS 致命错误：${data.type} / ${data.details}`);
@@ -145,6 +146,7 @@ export default function Player({
 
       art.on('video:loadedmetadata', () => {
         if (art.video?.videoWidth && art.video?.videoHeight) {
+          onVideoMeta?.({ width: art.video.videoWidth, height: art.video.videoHeight });
           const r = art.video.videoWidth / art.video.videoHeight;
           if (r > 0.5 && r < 3) {
             onAspectRatio?.(r);
@@ -155,6 +157,7 @@ export default function Player({
       art.on('ready', () => {
         // 视频就绪时如果已有元数据也尝试上报
         if (art.video?.videoWidth && art.video?.videoHeight) {
+          onVideoMeta?.({ width: art.video.videoWidth, height: art.video.videoHeight });
           const r = art.video.videoWidth / art.video.videoHeight;
           if (r > 0.5 && r < 3) {
             onAspectRatio?.(r);
@@ -212,7 +215,7 @@ export default function Player({
     // ⚠️ 回调必须进依赖数组：effect 内部读了 onError / onLoadStart / onAspectRatio。
     //    当前 PlayerStage 传入的是稳定的 setState 引用，故不会引发重建；
     //    但一旦传入内联函数，缺依赖会让回调读到首次渲染的过期闭包。
-  }, [src, kind, theme, onError, onLoadStart, onAspectRatio, onReady, onFirstPlay]);
+  }, [src, kind, theme, onError, onLoadStart, onAspectRatio, onVideoMeta, onReady, onFirstPlay]);
 
   /** 中央「开启声音」：解除静音并持久化，让下次起播沿用 */
   const enableSound = () => {

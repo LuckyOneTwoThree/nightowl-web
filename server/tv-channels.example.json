@@ -11,7 +11,11 @@
     "失效表现：/api/live-sources 会回报 tvChannelsDown，界面显式提示「保底频道已失效」，",
     "不再让用户点了没反应。检查命令：node tools/check-scraper.mjs",
     "",
-    "字段：id 唯一标识 / name 展示名 / url 直链 / kind 固定 m3u8 / isDirect 是否可代理播放 / tag 短标签"
+    "字段：id 唯一标识 / name 展示名 / url 直链 / kind 固定 m3u8 / isDirect 是否可代理播放 / tag 短标签",
+    "扩展：可通过 m3uFiles 挂接本地 IPTV M3U/M3U8 列表路径（相对项目根目录或绝对路径），系统将自动过滤体育/足球高画质频道"
+  ],
+  "m3uFiles": [
+    "server/iptv-sports.local.m3u"
   ],
   "channels": [
     {

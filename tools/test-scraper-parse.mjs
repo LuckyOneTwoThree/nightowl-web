@@ -11,7 +11,7 @@
  * 运行：node tools/test-scraper-parse.mjs
  */
 
-import { parseScheduleHtml } from '../server/scraper.js';
+import { parseScheduleHtml, parseM3uPlaylist } from '../server/scraper.js';
 
 let pass = 0;
 let fail = 0;
@@ -129,6 +129,31 @@ console.log('五、多场次不重不漏');
     oneGame(300 + i, '阿森纳', '曼城', '03:00', '未开始')
   ).join('');
   ok('12 条全部解析', parseScheduleHtml(html).length === 12);
+}
+
+/* ================================================================== */
+console.log('');
+console.log('六、★ M3U / IPTV 体育频道解析与过滤');
+{
+  const m3u = [
+    '#EXTM3U',
+    '#EXTINF:-1 group-title="央视",CCTV-5 体育 4K',
+    'http://iptv.example.com/cctv5.m3u8',
+    '#EXTINF:-1 group-title="卫视",湖南卫视',
+    'http://iptv.example.com/hunan.m3u8',
+    '#EXTINF:-1 group-title="Sports",TNT Sports 1 UHD',
+    'https://iptv.example.com/tnt1.m3u8',
+    '#EXTINF:-1 group-title="咪咕体育",咪咕英超 1080P50',
+    'http://iptv.example.com/migu.m3u8'
+  ].join('\n');
+
+  const sports = parseM3uPlaylist(m3u, { filterSports: true });
+  ok('默认只保留体育频道（3 条，过滤掉湖南卫视）', sports.length === 3, `实际 ${sports.length}`);
+  ok('频道名与直链标记正确', sports[0].name === 'IPTV · CCTV-5 体育 4K' && sports[0].isDirect === true && sports[0].kind === 'm3u8');
+  ok('英文体育频道保留', sports[1].name === 'IPTV · TNT Sports 1 UHD');
+
+  const all = parseM3uPlaylist(m3u, { filterSports: false });
+  ok('filterSports=false 时返回全部 4 条', all.length === 4);
 }
 
 console.log('');

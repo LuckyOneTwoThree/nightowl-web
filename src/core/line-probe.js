@@ -31,7 +31,89 @@ function cachedResult(url, now, ttlMs) {
   return hit;
 }
 
-/** 探测单条直链；返回 { ok, reason }，超时返回 ok:null（未知，不误判） */
+/**
+ * 解析 HLS m3u8 索引的画质与分片元信息（纯函数）
+ *
+ * 1. Master Playlist（含 #EXT-X-STREAM-INF）：提取所有变体中最大分辨率与 BANDWIDTH
+ * 2. Media Playlist（含 #EXTINF）：提取首个分片 URL 与时长，供上层用 HEAD 估算码率
+ *
+ * @param {string} text m3u8 文本
+ * @param {string} baseUrl 用于补全相对分片 URL 的基准地址
+ * @returns {{ width:number|null, height:number|null, bitrateKbps:number|null, firstSegmentUrl:string|null, durationSec:number|null }}
+ */
+export function parseHlsMetadata(text, baseUrl = '') {
+  const lines = String(text || '')
+    .split(/\r?\n/)
+    .map(s => s.trim())
+    .filter(Boolean);
+
+  let width = null;
+  let height = null;
+  let bitrateKbps = null;
+  let firstSegmentUrl = null;
+  let durationSec = null;
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    if (line.startsWith('#EXT-X-STREAM-INF:')) {
+      const resM = /RESOLUTION=(\d+)x(\d+)/i.exec(line);
+      const bwM = /(?:[:,]|^)BANDWIDTH=(\d+)/i.exec(line);
+      const w = resM ? Number(resM[1]) : null;
+      const h = resM ? Number(resM[2]) : null;
+      const kbps = bwM ? Math.round(Number(bwM[1]) / 1000) : null;
+      if (Number.isFinite(h) && (height == null || h > height)) {
+        width = Number.isFinite(w) ? w : width;
+        height = h;
+      }
+      if (Number.isFinite(kbps) && kbps > 0 && (bitrateKbps == null || kbps > bitrateKbps)) {
+        bitrateKbps = kbps;
+      }
+    } else if (line.startsWith('#EXTINF:') && !firstSegmentUrl) {
+      const dur = parseFloat(line.slice('#EXTINF:'.length));
+      if (Number.isFinite(dur) && dur > 0) {
+        for (let j = i + 1; j < lines.length; j++) {
+          if (!lines[j].startsWith('#')) {
+            try {
+              firstSegmentUrl = baseUrl ? new URL(lines[j], baseUrl).toString() : lines[j];
+              durationSec = dur;
+            } catch {
+              firstSegmentUrl = null;
+            }
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  return { width, height, bitrateKbps, firstSegmentUrl, durationSec };
+}
+
+/**
+ * 依据分辨率与实测码率判定画质等级（纯函数）
+ * @returns {{ tier: '4k'|'bluray'|'1080p'|'hd'|'sd'|null, label: string|null }}
+ */
+export function classifyQuality({ width = null, height = null, bitrateKbps = null } = {}) {
+  const h = Number.isFinite(height) && height > 0 ? height : null;
+  const kbps = Number.isFinite(bitrateKbps) && bitrateKbps > 0 ? bitrateKbps : null;
+  if (h == null && kbps == null) return { tier: null, label: null };
+
+  if ((h != null && h >= 2160) || (kbps != null && kbps >= 15000)) {
+    return { tier: '4k', label: '4K' };
+  }
+  if ((h != null && h >= 1080 && kbps != null && kbps >= 6000) || (kbps != null && kbps >= 8000)) {
+    return { tier: 'bluray', label: '蓝光' };
+  }
+  if ((h != null && h >= 1080) || (kbps != null && kbps >= 4000)) {
+    return { tier: '1080p', label: '1080P' };
+  }
+  if ((h != null && h >= 720) || (kbps != null && kbps >= 2000)) {
+    return { tier: 'hd', label: '高清' };
+  }
+  return { tier: 'sd', label: '标清' };
+}
+
+/** 探测单条直链；返回 { ok, reason, width, height, bitrateKbps, qualityTier, qualityLabel }，超时返回 ok:null */
 export async function probeLine(url, { timeoutMs = DEFAULT_TIMEOUT_MS, fetchFn = fetch } = {}) {
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), timeoutMs);
@@ -44,13 +126,67 @@ export async function probeLine(url, { timeoutMs = DEFAULT_TIMEOUT_MS, fetchFn =
     const text = await res.text();
     await res.body?.cancel?.().catch(() => {});
     const isHls = /#EXTM3U/i.test(text.slice(0, 256));
+    const ok = res.ok && isHls;
+    if (!ok) {
+      return {
+        ok: false,
+        reason: !res.ok ? `HTTP ${res.status}` : '非 HLS 索引',
+        width: null,
+        height: null,
+        bitrateKbps: null,
+        qualityTier: null,
+        qualityLabel: null
+      };
+    }
+
+    const meta = parseHlsMetadata(text, url);
+    let bitrateKbps = meta.bitrateKbps;
+
+    // 单码率 Media Playlist 没写 BANDWIDTH：发一次轻量 HEAD 读取分片 Content-Length 估算码率
+    if (!bitrateKbps && meta.firstSegmentUrl && meta.durationSec > 0) {
+      const headAc = new AbortController();
+      const headTimer = setTimeout(() => headAc.abort(), Math.min(1500, timeoutMs));
+      try {
+        const headRes = await fetchFn(meta.firstSegmentUrl, {
+          method: 'HEAD',
+          headers: { 'User-Agent': 'Mozilla/5.0' },
+          signal: headAc.signal
+        });
+        await headRes?.body?.cancel?.().catch(() => {});
+        if (headRes?.ok) {
+          const len = Number(headRes.headers?.get?.('content-length'));
+          if (Number.isFinite(len) && len > 0) {
+            bitrateKbps = Math.round((len * 8) / (meta.durationSec * 1000));
+          }
+        }
+      } catch {
+        /* 探测码率失败不影响线路本身可用性 */
+      } finally {
+        clearTimeout(headTimer);
+      }
+    }
+
+    const q = classifyQuality({ width: meta.width, height: meta.height, bitrateKbps });
     return {
-      ok: res.ok && isHls,
-      reason: !res.ok ? `HTTP ${res.status}` : (isHls ? null : '非 HLS 索引')
+      ok: true,
+      reason: null,
+      width: meta.width,
+      height: meta.height,
+      bitrateKbps,
+      qualityTier: q.tier,
+      qualityLabel: q.label
     };
   } catch (err) {
     const aborted = err?.name === 'AbortError' || /abort/i.test(err?.message || '');
-    return { ok: null, reason: aborted ? 'timeout' : (err?.message || 'network') };
+    return {
+      ok: null,
+      reason: aborted ? 'timeout' : (err?.message || 'network'),
+      width: null,
+      height: null,
+      bitrateKbps: null,
+      qualityTier: null,
+      qualityLabel: null
+    };
   } finally {
     clearTimeout(timer);
   }
@@ -58,7 +194,7 @@ export async function probeLine(url, { timeoutMs = DEFAULT_TIMEOUT_MS, fetchFn =
 
 /**
  * 并发探测多条线路（有并发上限与缓存）
- * @returns {Map<string, {ok:boolean|null, reason:string|null}>} url -> 结果
+ * @returns {Map<string, {ok:boolean|null, reason:string|null, width:number|null, height:number|null, bitrateKbps:number|null, qualityTier:string|null, qualityLabel:string|null}>} url -> 结果
  */
 export async function probeLines(
   urls,
@@ -71,7 +207,15 @@ export async function probeLines(
   for (const url of unique) {
     const hit = cachedResult(url, now, ttlMs);
     if (hit) {
-      out.set(url, { ok: hit.ok, reason: hit.reason });
+      out.set(url, {
+        ok: hit.ok,
+        reason: hit.reason,
+        width: hit.width ?? null,
+        height: hit.height ?? null,
+        bitrateKbps: hit.bitrateKbps ?? null,
+        qualityTier: hit.qualityTier ?? null,
+        qualityLabel: hit.qualityLabel ?? null
+      });
     } else {
       todo.push(url);
     }
@@ -84,7 +228,7 @@ export async function probeLines(
       const result = await probeLine(url, { timeoutMs, fetchFn });
       out.set(url, result);
       if (result.ok !== null) {
-        cache.set(url, { at: Date.now(), ok: result.ok, reason: result.reason });
+        cache.set(url, { at: Date.now(), ...result });
       }
     }
   });

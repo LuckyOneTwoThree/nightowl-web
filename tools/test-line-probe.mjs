@@ -4,7 +4,7 @@
  * 运行：node tools/test-line-probe.mjs
  */
 
-import { probeLine, probeLines, resetProbeCache } from '../src/core/line-probe.js';
+import { probeLine, probeLines, parseHlsMetadata, classifyQuality, resetProbeCache } from '../src/core/line-probe.js';
 
 let pass = 0;
 let fail = 0;
@@ -83,6 +83,51 @@ console.log('二、并发探测与缓存');
   resetProbeCache();
   const dedup = await probeLines([...urls, 'https://a/1.m3u8'], { fetchFn: ff });
   ok('重复 URL 去重', dedup.size === 3, `size=${dedup.size}`);
+}
+
+console.log('');
+console.log('三、★ HLS 画质解析与 HEAD 码率估算');
+{
+  const master = [
+    '#EXTM3U',
+    '#EXT-X-STREAM-INF:BANDWIDTH=2500000,RESOLUTION=1280x720',
+    '720p.m3u8',
+    '#EXT-X-STREAM-INF:BANDWIDTH=9500000,RESOLUTION=1920x1080',
+    '1080p.m3u8'
+  ].join('\n');
+  const mMeta = parseHlsMetadata(master, 'https://cdn.example.com/live/index.m3u8');
+  ok('Master Playlist 取最高分辨率 1920x1080', mMeta.width === 1920 && mMeta.height === 1080);
+  ok('Master Playlist 取最高码率 9500 kbps', mMeta.bitrateKbps === 9500);
+  const mClass = classifyQuality(mMeta);
+  ok('1080p + 9.5Mbps 判定为蓝光', mClass.tier === 'bluray' && mClass.label === '蓝光');
+
+  const q4k = classifyQuality({ width: 3840, height: 2160, bitrateKbps: 31000 });
+  ok('2160p + 31Mbps 判定为 4K', q4k.tier === '4k' && q4k.label === '4K');
+
+  const qSd = classifyQuality({ bitrateKbps: 1200 });
+  ok('1.2Mbps 无分辨率判定为标清', qSd.tier === 'sd' && qSd.label === '标清');
+
+  resetProbeCache();
+  const singleFf = async (url, opts = {}) => {
+    if (opts.method === 'HEAD' && url === 'https://a/seg1.ts') {
+      return {
+        ok: true,
+        status: 200,
+        headers: new Headers({ 'content-length': String(1500000) }),
+        body: { cancel: async () => {} }
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      text: async () => '#EXTM3U\n#EXTINF:6.0,\nseg1.ts\n',
+      body: { cancel: async () => {} }
+    };
+  };
+  // 1,500,000 bytes * 8 / (6.0 * 1000) = 2000 kbps -> 高清
+  const singleRes = await probeLine('https://a/single.m3u8', { fetchFn: singleFf });
+  ok('★ 单码率通过 HEAD Content-Length 估算码率 (2000 kbps)', singleRes.ok === true && singleRes.bitrateKbps === 2000, JSON.stringify(singleRes));
+  ok('2000 kbps 判定为高清', singleRes.qualityTier === 'hd' && singleRes.qualityLabel === '高清');
 }
 
 console.log('');
