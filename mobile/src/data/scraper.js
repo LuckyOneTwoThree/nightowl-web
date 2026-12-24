@@ -276,7 +276,13 @@ export async function fetchGameSources(gameId, force = false) {
     } else if (streamUrl.endsWith(".m3u8") || streamUrl.includes(".m3u8?")) {
       isDirect = true;
       kind = "m3u8";
-    } else if (streamUrl.includes("embed.st") || streamUrl.includes("sportsteam368.com")) {
+    } else if (
+      streamUrl.includes("embed.st") ||
+      streamUrl.includes("sportsteam") ||
+      streamUrl.includes("taifood-blog") ||
+      streamUrl.includes("/embed/") ||
+      streamUrl.includes("/play/")
+    ) {
       kind = "embed";
     }
 
@@ -485,19 +491,28 @@ export async function getLiveSourcesForMatch({ matchId, h, a, date, t, force = f
     if (r) {
       l.probeOk = r.ok;
       l.probeReason = r.reason;
+      if (r.width) l.probeWidth = r.width;
+      if (r.height) l.probeHeight = r.height;
+      if (r.bitrateKbps) l.probeBitrateKbps = r.bitrateKbps;
+      if (r.qualityTier) l.probeQualityTier = r.qualityTier;
+      if (r.qualityLabel) l.probeQualityLabel = r.qualityLabel;
     }
   }
 
+  const QUALITY_BONUS = { '4k': 35, bluray: 25, '1080p': 15, hd: 5 };
   const scoreLine = (l) => {
     if (l.probeOk === false) return -10;
     let base;
     if (l.isDirect && /咪咕/i.test(l.name)) base = 100;
     else if (l.isDirect && /中文|超清/i.test(l.name)) base = 90;
-    else if (l.isDirect && !l.id.startsWith('tv-')) base = 80;
-    else if (l.id.startsWith('tv-')) base = 70;
+    else if (l.isDirect && !l.id.startsWith('tv-') && !l.id.startsWith('m3u-')) base = 80;
+    else if (l.id.startsWith('tv-') || l.id.startsWith('m3u-')) base = 70;
     else if (l.kind === 'embed') base = 50;
     else base = 10;
-    if (l.probeOk === true) base += 20;
+    if (l.probeOk === true) {
+      base += 20;
+      base += QUALITY_BONUS[l.probeQualityTier] || 0;
+    }
     return base;
   };
 
