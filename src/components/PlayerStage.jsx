@@ -64,18 +64,35 @@ function useWatchSources() {
   const [sources, setSources] = useState(FALLBACK_SOURCES);
   useEffect(() => {
     let alive = true;
-    fetch('/api/watch-sources')
-      .then(r => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then(j => {
-        if (!alive) return;
-        const all = [...(j.official || []), ...(j.watch || [])];
-        if (all.length) setSources(all);
-      })
-      .catch(() => {
-        /* 本地服务未启动 → 保持回退清单 */
-      });
+    let retryTimer = null;
+    const load = () => {
+      if (retryTimer) {
+        clearTimeout(retryTimer);
+        retryTimer = null;
+      }
+      fetch('/api/watch-sources')
+        .then(r => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+        .then(j => {
+          if (!alive) return;
+          const all = [...(j.official || []), ...(j.watch || [])];
+          if (all.length) setSources(all);
+        })
+        .catch(() => {
+          /* 本地服务未启动 → 保持回退清单，稍后重试 */
+          if (alive) retryTimer = setTimeout(load, 15000);
+        });
+    };
+    load();
+    const onVisible = () => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') load();
+    };
+    document?.addEventListener?.('visibilitychange', onVisible);
+    window.addEventListener('focus', load);
     return () => {
       alive = false;
+      if (retryTimer) clearTimeout(retryTimer);
+      document?.removeEventListener?.('visibilitychange', onVisible);
+      window.removeEventListener('focus', load);
     };
   }, []);
   return sources;
@@ -374,7 +391,19 @@ function LineEmptyState({ loading, state, isNearKickoff, scrapeError, serviceDow
  *   · 「直播链路待接入 · 本地流代理与抓取对齐属 P3，尚未实现」是开发排期注释，
  *     且与实际实现脱节（代理早已可用，见设置抽屉的服务状态）。改为按真实状态说话。
  */
-const SLEEP_PRESETS = [0, 15, 30, 45, 60];
+const SLEEP_PRESETS = [0, 30, 60, 'end'];
+const SLEEP_END_BUFFER_MS = 5 * 60 * 1000;
+
+function sleepDeadlineFor(preset, match) {
+  if (preset === 0) return null;
+  if (preset === 'end') {
+    const kick = ts(match?.t);
+    if (!Number.isFinite(kick)) return null;
+    const end = kick + MATCH_DURATION_MS + SLEEP_END_BUFFER_MS;
+    return end > Date.now() ? end : null;
+  }
+  return Date.now() + preset * 60_000;
+}
 
 function SleepTimerLabel({ deadlineTs }) {
   const [leftSec, setLeftSec] = useState(() =>
@@ -465,18 +494,28 @@ export default function PlayerStage({
   const [streamKind, setStreamKind] = useState(null);
   const [error, setError] = useState(null);
 
-  // M5: 睡眠定时关闭（off / 15m / 30m / 45m / 60m）
-  const [sleepTimerMin, setSleepTimerMin] = useState(0);
+  // M5: 睡眠定时（关闭 / 30 分钟 / 60 分钟 / 本场完赛后 +5 分钟，PRD FR-M5-04）
+  const [sleepTimerPreset, setSleepTimerPreset] = useState(0);
   const [sleepDeadlineTs, setSleepDeadlineTs] = useState(null);
   const [sleepDoneNotice, setSleepDoneNotice] = useState(null);
 
   const cycleSleepTimer = useCallback(() => {
-    const idx = SLEEP_PRESETS.indexOf(sleepTimerMin);
-    const nextMin = SLEEP_PRESETS[(idx + 1) % SLEEP_PRESETS.length];
-    setSleepTimerMin(nextMin);
+    const idx = SLEEP_PRESETS.indexOf(sleepTimerPreset);
+    let nextPreset = 0;
+    let nextDeadline = null;
+    for (let step = 1; step <= SLEEP_PRESETS.length; step++) {
+      const candidate = SLEEP_PRESETS[(idx + step) % SLEEP_PRESETS.length];
+      const deadline = sleepDeadlineFor(candidate, match);
+      if (candidate === 0 || deadline != null) {
+        nextPreset = candidate;
+        nextDeadline = deadline;
+        break;
+      }
+    }
+    setSleepTimerPreset(nextPreset);
     setSleepDoneNotice(null);
-    setSleepDeadlineTs(nextMin > 0 ? Date.now() + nextMin * 60_000 : null);
-  }, [sleepTimerMin]);
+    setSleepDeadlineTs(nextDeadline);
+  }, [sleepTimerPreset, match]);
 
   /**
    * 无视频流时的侧轨折叠（P1-2）
@@ -636,13 +675,17 @@ export default function PlayerStage({
   }, [orderedLines, theaterLinesExpanded, activeLineId]);
 
   const fetchSeqRef = useRef(0);
+  const selectSeqRef = useRef(0);
   const stopPlayback = useCallback(() => {
     fetchSeqRef.current += 1;
+    selectSeqRef.current += 1;
     setStreamUrl(null);
     setStreamKind(null);
     setVideoMeta(null);
     setActiveLineId(null);
     setError(null);
+    setSleepTimerPreset(0);
+    setSleepDeadlineTs(null);
   }, []);
 
   /**
@@ -664,14 +707,13 @@ export default function PlayerStage({
    * 必须定义在下面的 useEffect 之前并进入其依赖数组：原实现定义在 effect 之后，
    * 靠「effect 回调异步执行时 const 已初始化」侥幸可用，属于隐式闭包依赖。
    */
-  const selectSeqRef = useRef(0);
   const selectLine = useCallback(async line => {
     const seq = ++selectSeqRef.current;
     const currentMatchId = matchRef.current?.id || null;
-    setActiveLineId(line.id);
     setError(null);
 
     if (line.isDirect && line.url) {
+      setActiveLineId(line.id);
       try {
         const u = new URL(line.url);
         const res = await fetch('/api/proxy/allow', {
@@ -772,19 +814,19 @@ export default function PlayerStage({
         lines: linesRef.current,
         activeId: expectedLineId,
         attempts: autoSwitchRef.current.count,
-        maxAttempts: 4
+        maxAttempts: 2
       });
 
       if (!decision.switch) {
         setError(
-          decision.reason === 'exhausted' ? `${msg}（已自动尝试 4 条线路）` : msg
+          decision.reason === 'exhausted' ? `${msg}（已自动尝试 2 条线路）` : msg
         );
         return;
       }
 
       autoSwitchRef.current.count += 1;
       setError(null);
-      setLineNotice(`当前线路中断，已自动切换到备用线路（${autoSwitchRef.current.count}/4）`);
+      setLineNotice(`当前线路中断，已自动切换到备用线路（${autoSwitchRef.current.count}/2）`);
 
       setTimeout(() => {
         if (matchRef.current?.id !== currentMatch?.id) return;
@@ -832,7 +874,14 @@ export default function PlayerStage({
       }
       setSleepDoneNotice('睡眠定时已到：已自动暂停播放，早点休息');
       try {
-        if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+        if (window.desktop?.notify) {
+          window.desktop.notify({
+            title: '夜猫看台 · 睡眠定时已到',
+            body: '已为你暂停播放，晚安',
+            kind: 'sleep',
+            silentWhenFocused: false
+          });
+        } else if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
           new Notification('夜猫看台 · 睡眠定时已到', {
             body: '已为你暂停播放，晚安'
           });
@@ -994,6 +1043,18 @@ export default function PlayerStage({
       setServiceDown(false);
       return;
     }
+    // 远期已定档场次（距开球超过 24 小时）不立即联网抓源：进入临界窗口后再由下方
+    // 定时器触发，避免切到任意未来场次就触发聚合站抓取与代理域名授权。
+    if (match.st === 'sched') {
+      const kick = ts(match.t);
+      if (Number.isFinite(kick) && kick - Date.now() > 24 * 60 * 60 * 1000) {
+        stopPlayback();
+        setLines([]);
+        setLiveInfo(null);
+        setServiceDown(false);
+        return;
+      }
+    }
     fetchLines({ reset: true, autoPlay: true });
     // match.tbd 进依赖（原始布尔值，不是推导值）：开球时间公布后 tbd 由 true 变 false，
     // 只有 id 不变，不加这一项就永远不会去抓源。
@@ -1074,6 +1135,10 @@ export default function PlayerStage({
   }, [liveSnapshot, match?.id, notifyLiveEvents, spoilerFree, revealed]);
 
   // 临界窗口自动静默探活机制（赛前 30 分钟 ~ 比赛进行中且缺源）
+  // 远期场次不立即抓源，按小时粒度重算一次，进入 24 小时窗口后才会挂上临界定时器。
+  const schedHourBucket =
+    state === 'sched' && match?.t ? Math.floor((ts(match.t) - now) / 3600000) : null;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: schedHourBucket 是小时粒度的重算触发器，body 不直接读它
   useEffect(() => {
     if (!match?.t) return;
     if (lines.length > 0 || state === 'finished' || state === 'ended_pending' || state === 'pp') {
@@ -1117,7 +1182,7 @@ export default function PlayerStage({
       if (pollInterval) clearInterval(pollInterval);
       if (enterTimer) clearTimeout(enterTimer);
     };
-  }, [match?.t, state, lines.length, fetchLines]);
+  }, [match?.t, state, lines.length, fetchLines, schedHourBucket]);
 
   const proxyUrl = streamUrl ? `/api/proxy?url=${encodeURIComponent(streamUrl)}` : null;
 
@@ -1656,7 +1721,7 @@ export default function PlayerStage({
             <button
               type="button"
               onClick={cycleSleepTimer}
-              title="点击切换睡眠定时（关闭/15/30/45/60分钟）"
+              title="点击切换睡眠定时（关闭/30分钟/60分钟/本场完赛后+5分钟）"
               className={`shrink-0 whitespace-nowrap rounded-md border px-1.5 py-0.5 font-num text-2xs tabular-nums transition-colors cursor-pointer ${
                 sleepDeadlineTs
                   ? 'border-accent/40 bg-accent/10 text-accent'
