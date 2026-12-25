@@ -67,6 +67,29 @@ const gfBreak = [
 const gfTable = computeStandings('PL', gfBreak);
 ok('同分同净胜球再比进球数', gfTable.rows[0].teamId === 'G' && gfTable.rows[1].teamId === 'E');
 
+console.log('\n一·五、赛季过滤与 UCL 轮次校验');
+{
+  const crossSeason = [
+    ...synthetic,
+    { id: 'OLD-SEASON', l: 'PL', r: 38, t: '2026-05-20T20:00', st: 'done', h: 'A', a: 'B', sc: '5-0' }
+  ];
+  const current = computeStandings('PL', crossSeason);
+  ok('★ 上赛季场次不混入当前赛季积分榜', current.doneCount === 4 && current.rows.find(r => r.teamId === 'A').played === 2,
+    `done=${current.doneCount} A.played=${current.rows.find(r => r.teamId === 'A')?.played}`);
+  const previous = computeStandings('PL', crossSeason, { season: '2025-26' });
+  ok('显式指定赛季时只统计该赛季', previous.doneCount === 1, `done=${previous.doneCount}`);
+
+  const uclBad = [
+    { id: 'UCL-BAD-0', l: 'UCL', r: 0, t: '2026-09-01T20:00', st: 'sched', h: 'ARS', a: 'RMA' },
+    { id: 'UCL-BAD-UNDEF', l: 'UCL', t: '2026-09-01T20:00', st: 'sched', h: 'ARS', a: 'RMA' },
+    { id: 'UCL-BAD-STR', l: 'UCL', r: 'abc', t: '2026-09-01T20:00', st: 'sched', h: 'ARS', a: 'RMA' }
+  ];
+  ok('★ UCL 轮次非法（0/缺失/非数字）时不提供积分榜',
+    uclBad.every(m => computeMatchStandings(m, [], { nowTs: ts('2026-09-01T12:00') }).supported === false));
+  ok('UCL 合法轮次仍提供积分榜',
+    computeMatchStandings({ id: 'UCL-OK', l: 'UCL', r: 1, t: '2026-09-01T20:00', st: 'sched', h: 'ARS', a: 'RMA' }, [], { nowTs: ts('2026-09-01T12:00') }).supported === true);
+}
+
 console.log('\n二、截止点：已完赛按开球时点');
 const beforeS3 = computeStandings('PL', synthetic, { asOfTs: ts('2026-08-08T20:00') });
 ok('截止在 S3 开球时只算前两场', beforeS3.doneCount === 2, `实际 ${beforeS3.doneCount}`);

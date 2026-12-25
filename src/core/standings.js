@@ -10,8 +10,8 @@
  *   · 国内前四/后三名是参考线，不代表官方资格规则
  */
 
-import { getFixtures } from '../data/index.js';
-import { isFinished, MATCH_DURATION_MS, ts } from './engine.js';
+import { fixturesMeta, getFixtures } from '../data/index.js';
+import { dateOf, isFinished, MATCH_DURATION_MS, ts } from './engine.js';
 
 export const STANDINGS_LEAGUES = ['PL', 'PD', 'SA', 'BL', 'FL', 'UCL'];
 
@@ -23,6 +23,13 @@ export const DOMESTIC_ZONES = { top: 4, bottom: 3 };
 
 export const TIEBREAKER_NOTE =
   '同分按净胜球、进球数排序；未实现各国联赛/欧足联的完整同分规则。';
+
+function seasonRange(season) {
+  const matched = /^(\d{4})-(\d{2})$/.exec(String(season || ''));
+  if (!matched) return null;
+  const startYear = Number(matched[1]);
+  return { start: `${startYear}-07-01`, end: `${startYear + 1}-06-30` };
+}
 
 function parseScore(sc) {
   if (typeof sc !== 'string') return null;
@@ -189,6 +196,8 @@ export function computeStandings(league, allFixtures = null, opts = {}) {
   const supported = STANDINGS_LEAGUES.includes(league);
   const asOfTs = Number.isFinite(opts.asOfTs) ? opts.asOfTs : Infinity;
   const excludeIds = opts.excludeIds || null;
+  const season = opts.season !== undefined ? opts.season : fixturesMeta?.season;
+  const range = seasonRange(season);
   if (!supported) {
     return emptyTable(league, asOfTs, '该赛事不提供积分榜');
   }
@@ -208,6 +217,9 @@ export function computeStandings(league, allFixtures = null, opts = {}) {
     ) {
       continue;
     }
+
+    const day = dateOf(match.t);
+    if (range && (!day || day < range.start || day > range.end)) continue;
 
     const kick = ts(match.t);
     if (!Number.isFinite(kick)) continue;
@@ -322,9 +334,11 @@ export function computeMatchStandings(match, allFixtures = null, opts = {}) {
   const historical = isFinished(match);
   const asOfTs = standingsCutoff(match, nowTs);
   const excludeIds = opts.excludeIds || null;
+  const uclRound = Number(match.r);
+  const uclRoundValid =
+    Number.isFinite(uclRound) && uclRound >= 1 && uclRound <= UCL_LEAGUE_PHASE_MAX_ROUND;
   const supported =
-    STANDINGS_LEAGUES.includes(match.l) &&
-    !(match.l === 'UCL' && Number(match.r) > UCL_LEAGUE_PHASE_MAX_ROUND);
+    STANDINGS_LEAGUES.includes(match.l) && !(match.l === 'UCL' && !uclRoundValid);
 
   if (!supported) {
     return {
@@ -339,7 +353,7 @@ export function computeMatchStandings(match, allFixtures = null, opts = {}) {
     };
   }
 
-  const table = computeStandings(match.l, allFixtures, { asOfTs, excludeIds });
+  const table = computeStandings(match.l, allFixtures, { asOfTs, excludeIds, season: opts.season });
   const home = table.rows.find(row => row.teamId === match.h) || null;
   const away = table.rows.find(row => row.teamId === match.a) || null;
 
