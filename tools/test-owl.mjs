@@ -1113,6 +1113,28 @@ console.log('十二、引擎时间 helper 边界');
   ok('★ computeWeek 缺省 nowTs 不产生 NaN 日期', /^\d{4}-\d{2}-\d{2}$/.test(weekFromUndefined.weekStartStr), weekFromUndefined.weekStartStr);
   ok('★ owlDayOffset 接受 Date 类型 nowTs', owlDayOffset(0, new Date(NOW)) === E.nightOf(NOW), owlDayOffset(0, new Date(NOW)));
   ok('★ owlDayOffset 缺省 nowTs 不产生 NaN 日期', /^\d{4}-\d{2}-\d{2}$/.test(owlDayOffset(0, undefined)), owlDayOffset(0, undefined));
+
+  // 多入口缺省 prefs/filters/nowTs 不抛错
+  let threw = null;
+  try {
+    computeTonight(undefined, undefined);
+    computeWeek(undefined, undefined);
+    computeScheduleRows(undefined, undefined, undefined);
+    dayCounts();
+    evalOne(fixtures[0], undefined, undefined);
+    sameNightPicks(fixtures[0], undefined);
+    sameNightLighterPicks(fixtures[0], undefined);
+    rankReplayPicks(undefined, undefined, undefined);
+    upcomingForTeams(undefined);
+    groupTonight(undefined, undefined);
+    liveCountAt(undefined);
+  } catch (err) {
+    threw = err;
+  }
+  ok('★ owl 多入口对缺省 prefs/filters/nowTs 不抛错', threw === null, threw ? String(threw) : '');
+  const rows = computeScheduleRows(NOW, prefs, defaultScheduleFilters());
+  ok('★ 赛程行不产生 NaN 日期分组', rows.filter(r => r.type === 'date').every(r => /^\d{4}-\d{2}-\d{2}$/.test(r.date)));
+  ok('★ dayCounts 不产生 NaN 键', Object.keys(dayCounts()).every(d => /^\d{4}-\d{2}-\d{2}$/.test(d)));
 }
 
 console.log('');

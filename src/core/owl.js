@@ -66,22 +66,26 @@ function isPickable(m, nowTs) {
 /* ------------------------------------------------------------------ */
 
 export function computeTonight(nowTs, prefs, opts = {}) {
+  const safeNow = toTs(nowTs);
+  const safePrefs = prefs && typeof prefs === 'object' ? prefs : {};
+  const followedTeams = Array.isArray(safePrefs.followedTeams) ? safePrefs.followedTeams : [];
+  const followedLeagues = Array.isArray(safePrefs.followedLeagues) ? safePrefs.followedLeagues : [];
   const all = getFixtures();
-  const night = E.nightOf(nowTs);
+  const night = E.nightOf(safeNow);
   const slice = all.filter(m => E.owlDay(m.t) === night).sort(byTs);
   const excludeIds = opts?.excludeIds || null;
 
   // slice 供展示（含刚终场、待录比分的场次）；算法只吃尚未结束的
-  const pickable = slice.filter(m => isPickable(m, nowTs));
-  const stakesById = buildStakesMap(pickable, all, nowTs, excludeIds);
+  const pickable = slice.filter(m => isPickable(m, safeNow));
+  const stakesById = buildStakesMap(pickable, all, safeNow, excludeIds);
 
   const { hero, extras } = E.pickToday(
     pickable,
     REC_MAP,
     rivalries,
     storylines,
-    prefs.followedTeams,
-    prefs.followedLeagues,
+    followedTeams,
+    followedLeagues,
     E.PRODUCT_WEIGHTS,
     { stakesById }
   );
@@ -89,21 +93,21 @@ export function computeTonight(nowTs, prefs, opts = {}) {
   // 无球日 / 全部 tbd → 降级为"下一场焦点战倒计时"
   let focal = null;
   if (!hero) {
-    const futureSched = all.filter(m => m.st === 'sched' && !m.tbd && E.ts(m.t) > nowTs);
-    const focalStakes = buildStakesMap(futureSched, all, nowTs, excludeIds);
-    focal = E.nextFocal(all, REC_MAP, rivalries, storylines, prefs.followedTeams, nowTs, prefs.followedLeagues, {
+    const futureSched = all.filter(m => m.st === 'sched' && !m.tbd && E.ts(m.t) > safeNow);
+    const focalStakes = buildStakesMap(futureSched, all, safeNow, excludeIds);
+    focal = E.nextFocal(all, REC_MAP, rivalries, storylines, followedTeams, safeNow, followedLeagues, {
       stakesById: focalStakes
     });
   }
 
   // 今晚的雷区场次（复用引擎，避免界面自造判据）
   const minefieldIds = new Set(
-    E.minefield(pickable, REC_MAP, rivalries, storylines, prefs.followedTeams, prefs.followedLeagues, {
+    E.minefield(pickable, REC_MAP, rivalries, storylines, followedTeams, followedLeagues, {
       stakesById
     }).map(e => e.m.id)
   );
 
-  return { night, slice, hero, extras, focal, minefieldIds, nightState: nightStateOf(slice, nowTs) };
+  return { night, slice, hero, extras, focal, minefieldIds, nightState: nightStateOf(slice, safeNow) };
 }
 
 /**
@@ -119,13 +123,15 @@ export function computeTonight(nowTs, prefs, opts = {}) {
  * 保证「卡片上的数字」与「下方列表的分组」永远对得上。
  */
 export function nightStateOf(slice, nowTs) {
-  const groups = groupTonight(slice, nowTs);
-  const finished = groups.finished.filter(m => E.matchState(m, nowTs) === 'finished').length;
+  const list = Array.isArray(slice) ? slice : [];
+  const safeNow = toTs(nowTs);
+  const groups = groupTonight(list, safeNow);
+  const finished = groups.finished.filter(m => E.matchState(m, safeNow) === 'finished').length;
   const state = {
-    total: slice.length,
+    total: list.length,
     live: groups.live.length,
     upcoming: groups.upcoming.filter(m => !m.tbd).length,
-    tbd: slice.filter(m => m.tbd).length,
+    tbd: list.filter(m => m.tbd).length,
     finished,
     pending: groups.finished.length - finished
   };
@@ -214,10 +220,12 @@ export function heroDisplayTier(hero, strip) {
 
 function buildWeekDays(weekStartStr, matches) {
   const base = Date.parse(weekStartStr + 'T00:00:00Z');
+  if (!Number.isFinite(base)) return [];
+  const list = Array.isArray(matches) ? matches : [];
   const days = [];
   for (let i = 0; i < 7; i++) {
     const date = new Date(base + i * DAY_MS).toISOString().slice(0, 10);
-    const dayMatches = matches.filter(
+    const dayMatches = list.filter(
       m => E.owlDay(m.t) === date && m.st === 'sched' && !m.tbd
     );
     const cost = dayMatches.reduce((mx, m) => Math.max(mx, E.tierOf(m).cost), 0);
@@ -248,7 +256,11 @@ function buildWeekDays(weekStartStr, matches) {
  */
 export function computeWeek(nowTs, prefs, opts = {}) {
   const safeNow = toTs(nowTs);
-  const weekOffset = Number.isFinite(opts.weekOffset) ? Math.trunc(opts.weekOffset) : 0;
+  const safePrefs = prefs && typeof prefs === 'object' ? prefs : {};
+  const safeOpts = opts && typeof opts === 'object' ? opts : {};
+  const followedTeams = Array.isArray(safePrefs.followedTeams) ? safePrefs.followedTeams : [];
+  const followedLeagues = Array.isArray(safePrefs.followedLeagues) ? safePrefs.followedLeagues : [];
+  const weekOffset = Number.isFinite(safeOpts.weekOffset) ? Math.trunc(safeOpts.weekOffset) : 0;
   const anchorTs = safeNow + weekOffset * 7 * DAY_MS;
   const night = E.nightOf(anchorTs);
   const weekStartStr = E.mondayOfWall(night);
@@ -264,19 +276,19 @@ export function computeWeek(nowTs, prefs, opts = {}) {
 
   // 周窗口内"尚未结束"的场次才进算法与风险带；
   // 已踢完但状态未同步的场次（本地单机 + 手动保鲜下很常见）不参与背包、雷区与越线判断。
-  const overrides = normalizeWeekOverrides(opts.overrides);
+  const overrides = normalizeWeekOverrides(safeOpts.overrides);
   const blockedSet = new Set(overrides.blockedNights);
   const actionableMatches = matches.filter(m => isPickable(m, safeNow));
-  const stakesById = buildStakesMap(actionableMatches, allFixtures, safeNow, opts.excludeIds || null);
+  const stakesById = buildStakesMap(actionableMatches, allFixtures, safeNow, safeOpts.excludeIds || null);
 
   const plan = E.planWeek(
     actionableMatches,
     REC_MAP,
     rivalries,
     storylines,
-    prefs.followedTeams,
-    prefs.weeklyBudget,
-    prefs.followedLeagues,
+    followedTeams,
+    safePrefs.weeklyBudget,
+    followedLeagues,
     {
       ...E.PRODUCT_PLAN_OPTS,
       nowTs: safeNow,
@@ -287,7 +299,7 @@ export function computeWeek(nowTs, prefs, opts = {}) {
     }
   );
 
-  const mine = E.minefield(actionableMatches, REC_MAP, rivalries, storylines, prefs.followedTeams, prefs.followedLeagues, {
+  const mine = E.minefield(actionableMatches, REC_MAP, rivalries, storylines, followedTeams, followedLeagues, {
     stakesById
   });
   const days = buildWeekDays(weekStartStr, matches).map(d => ({ ...d, blocked: blockedSet.has(d.date) }));
@@ -321,13 +333,19 @@ export function computeWeek(nowTs, prefs, opts = {}) {
  * 注意：这里全部场次（含 tbd / done）都要出现，与算法候选池不同。
  */
 export function computeScheduleRows(nowTs, prefs, filters) {
-  const { leagues, onlyFollowed, query } = filters;
-  const q = (query || '').trim().toLowerCase();
+  const safePrefs = prefs && typeof prefs === 'object' ? prefs : {};
+  const safeFilters = filters && typeof filters === 'object' ? filters : defaultScheduleFilters();
+  const leagues = Array.isArray(safeFilters.leagues) ? safeFilters.leagues : null;
+  const onlyFollowed = safeFilters.onlyFollowed === true;
+  const query = typeof safeFilters.query === 'string' ? safeFilters.query : '';
+  const followedTeams = Array.isArray(safePrefs.followedTeams) ? safePrefs.followedTeams : [];
+  const q = query.trim().toLowerCase();
 
   const pool = getFixtures().filter(m => {
+    if (!Number.isFinite(E.ts(m.t))) return false;
     if (leagues && leagues.length && !leagues.includes(m.l)) return false;
     if (onlyFollowed) {
-      const hit = prefs.followedTeams.includes(m.h) || prefs.followedTeams.includes(m.a);
+      const hit = followedTeams.includes(m.h) || followedTeams.includes(m.a);
       if (!hit) return false;
     }
     if (q) {
@@ -392,6 +410,7 @@ export function dayCounts() {
   for (const m of getFixtures()) {
     if (m.tbd) continue;
     const d = E.owlDay(m.t);
+    if (!d) continue;
     counts[d] = (counts[d] || 0) + 1;
   }
   return counts;
@@ -412,15 +431,26 @@ export function owlDayOffset(n, nowTs = Date.now()) {
  * 想恢复高亮前先想清楚：一屏几十个金色数字会让「今晚之选」失去唯一性。
  */
 export function evalOne(m, prefs, nowTs = Date.now(), opts = {}) {
+  const safePrefs = prefs && typeof prefs === 'object' ? prefs : {};
+  const safeOpts = opts && typeof opts === 'object' ? opts : {};
+  const safeNow = toTs(nowTs);
   const stakes =
-    opts?.stakes !== undefined
-      ? opts.stakes
-      : computeMatchStakes(m, opts?.fixtures || getFixtures(), {
-          nowTs,
-          standingsCache: opts?.standingsCache,
-          excludeIds: opts?.excludeIds || null
+    safeOpts.stakes !== undefined
+      ? safeOpts.stakes
+      : computeMatchStakes(m, safeOpts.fixtures || getFixtures(), {
+          nowTs: safeNow,
+          standingsCache: safeOpts.standingsCache,
+          excludeIds: safeOpts.excludeIds || null
         });
-  const ev = E.evaluate(m, REC_MAP, rivalries, storylines, prefs.followedTeams, prefs.followedLeagues, { stakes });
+  const ev = E.evaluate(
+    m,
+    REC_MAP,
+    rivalries,
+    storylines,
+    Array.isArray(safePrefs.followedTeams) ? safePrefs.followedTeams : [],
+    Array.isArray(safePrefs.followedLeagues) ? safePrefs.followedLeagues : [],
+    { stakes }
+  );
   return { ev, index: E.owlIndex(ev, m, E.PRODUCT_WEIGHTS) };
 }
 
@@ -445,29 +475,33 @@ function parseTotalGoals(sc) {
  * 排序：关注球队 → replay 标记 → 星级 → 场面开放加分 → 夜猫指数 → 新鲜度。
  */
 export function rankReplayPicks(matches, nowTs, prefs, limit = 3, opts = {}) {
-  const currentNight = E.nightOf(nowTs);
+  const list = Array.isArray(matches) ? matches : [];
+  const safeNow = toTs(nowTs);
+  const safePrefs = prefs && typeof prefs === 'object' ? prefs : {};
+  const safeOpts = opts && typeof opts === 'object' ? opts : {};
+  const currentNight = E.nightOf(safeNow);
   const currentIds = new Set(
-    (matches || []).filter(m => E.owlDay(m.t) === currentNight).map(m => m.id)
+    list.filter(m => E.owlDay(m.t) === currentNight).map(m => m.id)
   );
-  const manualIds = opts?.manualIds instanceof Set
-    ? opts.manualIds
-    : new Set(opts?.manualIds || []);
+  const manualIds = safeOpts.manualIds instanceof Set
+    ? safeOpts.manualIds
+    : new Set(safeOpts.manualIds || []);
   const spoilerFree =
-    opts?.spoilerFree !== undefined ? opts.spoilerFree === true : prefs?.spoilerFree === true;
-  const revealed = opts?.revealed || null;
-  const excludeIds = opts?.excludeIds || null;
+    safeOpts.spoilerFree !== undefined ? safeOpts.spoilerFree === true : safePrefs.spoilerFree === true;
+  const revealed = safeOpts.revealed || null;
+  const excludeIds = safeOpts.excludeIds || null;
 
   const picks = [];
-  for (const m of matches || []) {
+  for (const m of list) {
     if (!m || !E.isFinished(m) || !m.sc) continue;
     const kick = E.ts(m.t);
     if (!Number.isFinite(kick)) continue;
-    const age = nowTs - kick;
+    const age = safeNow - kick;
     if (age < 0 || age > REPLAY_WINDOW_MS) continue;
     if (currentIds.has(m.id)) continue;
 
-    const { ev, index } = evalOne(m, prefs, nowTs, {
-      fixtures: matches,
+    const { ev, index } = evalOne(m, safePrefs, safeNow, {
+      fixtures: list,
       excludeIds
     });
     const replayFlag = !!ev.rec?.replay;
@@ -505,7 +539,7 @@ export function rankReplayPicks(matches, nowTs, prefs, limit = 3, opts = {}) {
   }
 
   picks.sort((a, b) => b.score - a.score || a.age - b.age);
-  return picks.slice(0, Math.max(0, limit));
+  return picks.slice(0, Math.max(0, Number.isFinite(limit) ? Math.trunc(limit) : 0));
 }
 
 /** App 层入口：从当前 fixtures 计算最近值得补看 */
@@ -515,10 +549,11 @@ export function computeReplayPicks(nowTs, prefs, limit = 3, opts = {}) {
 
 /** 当前进行中的场次计数（用于顶栏指示） */
 export function liveCountAt(nowTs) {
+  const safeNow = toTs(nowTs);
   let n = 0;
   for (const m of getFixtures()) {
     if (m.st !== 'sched' || m.tbd) continue;
-    if (E.matchState(m, nowTs) === 'live') n++;
+    if (E.matchState(m, safeNow) === 'live') n++;
   }
   return n;
 }
@@ -532,20 +567,25 @@ export function liveCountAt(nowTs) {
  * 排除当前场次、tbd、已结束；按夜猫指数降序取前 limit 场。
  */
 export function sameNightPicks(m, prefs, limit = 3, nowTs = Date.now(), opts = {}) {
+  if (!m) return [];
+  const safeNow = toTs(nowTs);
+  const safePrefs = prefs && typeof prefs === 'object' ? prefs : {};
+  const safeOpts = opts && typeof opts === 'object' ? opts : {};
   const night = E.owlDay(m.t);
+  if (!night) return [];
   const all = getFixtures();
   const standingsCache = new Map();
-  const excludeIds = opts?.excludeIds || null;
+  const excludeIds = safeOpts.excludeIds || null;
   return all
     .filter(
       x =>
         x.id !== m.id &&
         !x.tbd &&
         E.owlDay(x.t) === night &&
-        isPickable(x, nowTs)
+        isPickable(x, safeNow)
     )
     .map(x => {
-      const { ev } = evalOne(x, prefs, nowTs, { fixtures: all, standingsCache, excludeIds });
+      const { ev } = evalOne(x, safePrefs, safeNow, { fixtures: all, standingsCache, excludeIds });
       return {
         m: x,
         ev,
@@ -554,7 +594,7 @@ export function sameNightPicks(m, prefs, limit = 3, nowTs = Date.now(), opts = {
       };
     })
     .sort((a, b) => b.index - a.index)
-    .slice(0, Math.max(0, limit));
+    .slice(0, Math.max(0, Number.isFinite(limit) ? Math.trunc(limit) : 0));
 }
 
 /**
@@ -565,22 +605,26 @@ export function sameNightPicks(m, prefs, limit = 3, nowTs = Date.now(), opts = {
  * 若沿用 sameNightPicks 的指数前 4，Hero 通常就是当晚最高分，早结束的场次天然被挤掉。
  */
 export function sameNightLighterPicks(m, prefs, limit = 50, nowTs = Date.now(), opts = {}) {
+  if (!m) return [];
+  const safeNow = toTs(nowTs);
+  const safePrefs = prefs && typeof prefs === 'object' ? prefs : {};
+  const safeOpts = opts && typeof opts === 'object' ? opts : {};
   const night = E.owlDay(m.t);
   const currentEnd = E.ts(m.t) + E.MATCH_DURATION_MS;
-  if (!Number.isFinite(currentEnd)) return [];
+  if (!night || !Number.isFinite(currentEnd)) return [];
   const all = getFixtures();
   const standingsCache = new Map();
-  const excludeIds = opts?.excludeIds || null;
+  const excludeIds = safeOpts.excludeIds || null;
   return all
     .filter(
       x =>
         x.id !== m.id &&
         !x.tbd &&
         E.owlDay(x.t) === night &&
-        isPickable(x, nowTs)
+        isPickable(x, safeNow)
     )
     .map(x => {
-      const { ev } = evalOne(x, prefs, nowTs, { fixtures: all, standingsCache, excludeIds });
+      const { ev } = evalOne(x, safePrefs, safeNow, { fixtures: all, standingsCache, excludeIds });
       return {
         m: x,
         ev,
@@ -591,7 +635,7 @@ export function sameNightLighterPicks(m, prefs, limit = 50, nowTs = Date.now(), 
     })
     .filter(x => x.endTs < currentEnd)
     .sort((a, b) => a.endTs - b.endTs || b.index - a.index)
-    .slice(0, Math.max(0, limit));
+    .slice(0, Math.max(0, Number.isFinite(limit) ? Math.trunc(limit) : 0));
 }
 
 export function stateOf(m, nowTs) {
@@ -608,13 +652,15 @@ export function stateOf(m, nowTs) {
  * 每队最多 limit 场。
  */
 export function upcomingForTeams(m, all = getFixtures(), limit = 4, nowTs = Date.now()) {
+  if (!m) return { home: [], away: [] };
+  const list = Array.isArray(all) ? all : [];
   const kick = E.ts(m.t);
-  const now = Number.isFinite(nowTs) ? nowTs : Date.now();
+  const now = toTs(nowTs);
   // 「后续」从「本场开球」与「当前时间」的较晚者开始：
   // 查看历史场次时不要把已经过去的比赛继续列为“接下来”。
   const floor = Number.isFinite(kick) ? Math.max(kick, now) : now;
   const pickFor = teamId =>
-    all
+    list
       .filter(
         x =>
           x.id !== m.id &&
@@ -639,16 +685,19 @@ export function upcomingForTeams(m, all = getFixtures(), limit = 4, nowTs = Date
  * 分区后：进行中置顶（最该看）、未开赛按时间、已结束默认折叠不占屏。
  */
 export function groupTonight(slice, nowTs) {
+  const list = Array.isArray(slice) ? slice : [];
+  const safeNow = toTs(nowTs);
   const live = [];
   const upcoming = [];
   const finished = [];
-  for (const m of slice) {
+  for (const m of list) {
+    if (!m) continue;
     // tbd 的 t 是整轮占位时间，到点不等于开球；它只能留在“未开赛/待定”侧。
     if (m.tbd) {
       upcoming.push(m);
       continue;
     }
-    const s = E.matchState(m, nowTs);
+    const s = E.matchState(m, safeNow);
     if (s === 'live') live.push(m);
     else if (s === 'finished' || s === 'ended_pending') finished.push(m);
     else upcoming.push(m);
