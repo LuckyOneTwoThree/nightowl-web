@@ -152,6 +152,23 @@ console.log('三、日历正文');
   ok('混入已开赛场次时只导出未来的那场', !ics.includes('F4@nightowl-terrace') && ics.includes('F1@nightowl-terrace'));
 }
 {
+  // 直接调用 buildIcs 也必须拒绝 tbd / 非 sched，并按 id 去重
+  const ics = buildIcs({
+    matches: [
+      m('TBD1', '2026-11-03T03:00', { tbd: true }),
+      m('DONE1', '2026-11-03T03:00', { st: 'done', sc: '2-1' }),
+      m('F1', '2026-11-01T23:00'),
+      m('F1', '2026-11-01T23:00')
+    ],
+    now: NOW
+  });
+  ok('★ buildIcs 直接调用拒绝 tbd 场次', !ics.includes('TBD1@nightowl-terrace'));
+  ok('★ buildIcs 直接调用拒绝非 sched 场次', !ics.includes('DONE1@nightowl-terrace'));
+  ok('★ buildIcs 按 id 去重，不产生重复 UID',
+    (ics.match(/UID:F1@nightowl-terrace/g) || []).length === 1,
+    String((ics.match(/UID:F1@nightowl-terrace/g) || []).length));
+}
+{
   const sp = sleepProfileFromSearchParams(
     new URLSearchParams('sleepEnabled=1&wakeTime=07:00&weekendEnabled=1&weekendWakeTime=09:30&minSleep=7.5')
   );

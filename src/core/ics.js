@@ -151,10 +151,13 @@ export function buildEvent({ match, startTs, durationMs = MATCH_DURATION_MS, ext
  */
 export function buildIcs({ matches = [], reminderMinutes = 30, now = Date.now(), calendarName = '夜猫看台' } = {}) {
   const events = [];
-  for (const m of matches) {
+  const seen = new Set();
+  for (const m of matches || []) {
+    if (!m || !m.id || m.tbd || m.st !== 'sched' || seen.has(m.id)) continue;
     const start = ts(m.t);
     if (!Number.isFinite(start)) continue;
     if (start <= now) continue; // 已开赛 / 已结束不导出
+    seen.add(m.id);
     events.push(...buildEvent({ match: m, startTs: start }, now, reminderMinutes));
   }
   if (!events.length) {
