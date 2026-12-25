@@ -129,6 +129,46 @@ export function classifyQuality({ width = null, height = null, bitrateKbps = nul
 }
 
 /**
+ * 读取响应文本用于 HLS 判定：先只读前 256 字节，非 HLS 立即取消流，
+ * 避免把 200 的大错误页整页下载；确认是 HLS 后再继续读完（上限 256KB）解析元信息。
+ */
+async function readProbeText(res, probeBytes = 256, maxBytes = 256 * 1024) {
+  const reader = res.body?.getReader?.();
+  if (!reader) {
+    const text = await res.text();
+    await res.body?.cancel?.().catch(() => {});
+    return { head: text.slice(0, probeBytes), text };
+  }
+  const decoder = new TextDecoder();
+  let text = '';
+  let head = '';
+  try {
+    while (true) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      const piece =
+        typeof chunk.value === 'string' ? chunk.value : decoder.decode(chunk.value, { stream: true });
+      text += piece;
+      if (head.length < probeBytes) head += piece.slice(0, probeBytes - head.length);
+      if (text.length >= probeBytes) {
+        if (!/#EXTM3U/i.test(head)) {
+          await reader.cancel().catch(() => {});
+          return { head, text: head };
+        }
+        if (text.length >= maxBytes) {
+          await reader.cancel().catch(() => {});
+          break;
+        }
+      }
+    }
+    text += decoder.decode();
+  } catch {
+    await reader.cancel?.().catch(() => {});
+  }
+  return { head: head || text.slice(0, probeBytes), text };
+}
+
+/**
  * 探测单条直链；返回 { ok, reason, width, height, bitrateKbps, qualityTier, qualityLabel }，超时返回 ok:null
  *
  * 安全边界：入口与每一跳重定向都校验协议 + 主机（拒绝 IP 字面量 / localhost / 内网名 / 单标签名），
@@ -149,10 +189,10 @@ export async function probeLine(
     );
     if (!got.ok) return blockedResult(got.reason);
     const res = got.res;
-    // 索引必须读到内容才能确认是 HLS（只看状态码会把 200 的错误页当可用）
-    const text = await res.text();
-    await res.body?.cancel?.().catch(() => {});
-    const isHls = /#EXTM3U/i.test(text.slice(0, 256));
+    // 索引必须读到内容才能确认是 HLS（只看状态码会把 200 的错误页当可用）；
+    // 非 HLS 只读前 256 字节就取消，避免下载整页错误内容。
+    const { head, text } = await readProbeText(res);
+    const isHls = /#EXTM3U/i.test(head);
     const ok = res.ok && isHls;
     if (!ok) {
       return {

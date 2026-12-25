@@ -63,6 +63,38 @@ console.log('一、单条探测判据');
 }
 
 console.log('');
+console.log('一·五、★ 非 HLS 响应只读前 256 字节并取消流');
+{
+  resetProbeCache();
+  let bytesRead = 0;
+  let cancelled = false;
+  const bigHtml = '<html>' + 'x'.repeat(200000) + '</html>';
+  const encoder = new TextEncoder();
+  const bytes = encoder.encode(bigHtml);
+  const streamingFetch = async () => ({
+    ok: true,
+    status: 200,
+    body: {
+      getReader: () => ({
+        read: async () => {
+          if (bytesRead >= bytes.length) return { done: true, value: undefined };
+          const end = Math.min(bytesRead + 4096, bytes.length);
+          const value = bytes.slice(bytesRead, end);
+          bytesRead = end;
+          return { done: false, value };
+        },
+        cancel: async () => {
+          cancelled = true;
+        }
+      })
+    }
+  });
+  const res = await probeLine('https://live.example.com/huge-html.m3u8', { fetchFn: streamingFetch });
+  ok('★ 200 大错误页判定为非 HLS', res.ok === false && /HLS/.test(res.reason || ''), JSON.stringify(res));
+  ok('★ 只读取前 256 字节即取消流', bytesRead <= 4096 && cancelled === true, `bytesRead=${bytesRead} cancelled=${cancelled}`);
+}
+
+console.log('');
 console.log('二、并发探测与缓存');
 {
   resetProbeCache();
