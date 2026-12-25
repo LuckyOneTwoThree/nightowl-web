@@ -24,8 +24,10 @@ import {
   sameNightPicks,
   sameNightLighterPicks,
   upcomingForTeams,
+  evalOne,
   rankReplayPicks, heroDisplayTier } from '../src/core/owl.js';
 import { getFixtures, REC_MAP, rivalries, storylines } from '../src/data/index.js';
+import { computeMatchStakes } from '../src/core/stakes.js';
 import { compareSemver, isNewerVersion } from '../src/core/semver.js';
 import { datePart, zhDate } from '../src/core/format.js';
 import { weekDistributionAdvice, narrativeOf, LEVEL } from '../src/core/narrative.js';
@@ -382,6 +384,110 @@ console.log('六·二、最近值得补看');
     zzPicks.some(p => p.m.id === 'PL-1-MCI-LIV' && p.reason === '场面开放'));
   const zzManualPicks = rankReplayPicks(zeroZeroList, now, prefs, 5, { manualIds: ['PL-1-ARS-COV'] });
   ok('★ 手动加入清单的 0-0 场次不被过滤', zzManualPicks.some(p => p.m.id === 'PL-1-ARS-COV'));
+}
+
+console.log('');
+console.log('六·三、stakes 链路透传 excludeIds（P0-2）');
+{
+  const doneMatch = (id, round, t, h, a, sc, l = 'PL') => ({
+    id, l, r: round, t, tbd: false, st: 'done', sc, h, a
+  });
+  const fullFixtures = [];
+  const others = ['DDD', 'EEE', 'FFF'];
+  for (let r = 1; r <= 5; r++) {
+    const day = String(r * 5).padStart(2, '0');
+    const x = others[(r - 1) % 3];
+    const y = others[r % 3];
+    const z = others[(r + 1) % 3];
+    fullFixtures.push(doneMatch(`PL-${r}-A-${x}`, r, `2026-09-${day}T20:00`, 'AAA', x, '2-0'));
+    fullFixtures.push(doneMatch(`PL-${r}-C-${y}`, r, `2026-09-${day}T22:00`, 'CCC', y, r === 5 ? '1-1' : '1-0'));
+    fullFixtures.push(doneMatch(`PL-${r}-B-${z}`, r, `2026-09-${day}T23:00`, 'BBB', z, r <= 3 ? '1-0' : r === 4 ? '1-1' : '0-1'));
+  }
+  const unrevealed = doneMatch('PL-6-B-DDD', 6, '2026-09-29T03:00', 'BBB', 'DDD', '3-0');
+  const clash = { id: 'PL-6-A-B', l: 'PL', r: 6, t: '2026-09-30T22:00', tbd: false, st: 'sched', h: 'AAA', a: 'BBB' };
+  const syntheticFixtures = [...fullFixtures, unrevealed, clash];
+  const syntheticNow = E.ts('2026-09-29T12:00');
+  const syntheticPrefs = { followedTeams: [], followedLeagues: ['PL'], weeklyBudget: 4, spoilerFree: true };
+  const excludeIds = new Set(['PL-6-B-DDD']);
+
+  const withEx = evalOne(clash, syntheticPrefs, syntheticNow, { fixtures: syntheticFixtures, excludeIds });
+  const withoutEx = evalOne(clash, syntheticPrefs, syntheticNow, { fixtures: syntheticFixtures });
+  const emptyEx = evalOne(clash, syntheticPrefs, syntheticNow, { fixtures: syntheticFixtures, excludeIds: new Set() });
+  const direct = computeMatchStakes(clash, syntheticFixtures, { nowTs: syntheticNow, excludeIds });
+
+  ok('★ evalOne 透传 excludeIds：headline 使用排除后的积分榜',
+    withEx.ev.stakes?.headline === direct?.headline &&
+      withEx.ev.stakes?.headline !== withoutEx.ev.stakes?.headline,
+    `${withEx.ev.stakes?.headline} vs ${withoutEx.ev.stakes?.headline}`);
+  ok('★ evalOne 透传 excludeIds：星级与指数随排除集变化',
+    withEx.ev.star === 2 && withoutEx.ev.star === 3 && withEx.index !== withoutEx.index,
+    `star ${withEx.ev.star}/${withoutEx.ev.star} index ${withEx.index}/${withoutEx.index}`);
+  ok('★ 空 excludeIds 与不传时 headline/指数/星级一致',
+    emptyEx.ev.stakes?.headline === withoutEx.ev.stakes?.headline &&
+      emptyEx.ev.star === withoutEx.ev.star &&
+      emptyEx.index === withoutEx.index,
+    `${emptyEx.ev.stakes?.headline} ${emptyEx.ev.star} ${emptyEx.index}`);
+
+  // 真实快照：computeTonight / computeWeek / sameNightPicks 与 evalOne 同口径
+  const realNow = E.ts('2026-12-19T12:00');
+  const realPrefs = {
+    followedTeams: ['ARS'],
+    followedLeagues: ['PL', 'BL', 'SA'],
+    weeklyBudget: 4,
+    spoilerFree: true
+  };
+  const realExclude = new Set(['BL-14-FCB-SVW', 'SA-16-FRO-LAZ', 'SA-16-LEC-INT']);
+  const tWith = computeTonight(realNow, realPrefs, { excludeIds: realExclude });
+  const tNone = computeTonight(realNow, realPrefs);
+  const tEmpty = computeTonight(realNow, realPrefs, { excludeIds: new Set() });
+  if (tWith.hero) {
+    const directHero = evalOne(tWith.hero.m, realPrefs, realNow, { excludeIds: realExclude });
+    ok('★ computeTonight 透传 excludeIds：Hero headline/指数/星级与 evalOne 一致',
+      (tWith.hero.ev?.stakes?.headline || null) === (directHero.ev?.stakes?.headline || null) &&
+        tWith.hero.ev?.star === directHero.ev?.star &&
+        tWith.hero.index === directHero.index,
+      `${tWith.hero.ev?.stakes?.headline} ${tWith.hero.ev?.star} ${tWith.hero.index}`);
+  } else {
+    ok('（跳过：真实快照该时点无 Hero）', true);
+  }
+  ok('★ computeTonight 空 excludeIds 与不传时 Hero headline/指数/星级一致',
+    (tEmpty.hero?.ev?.stakes?.headline || null) === (tNone.hero?.ev?.stakes?.headline || null) &&
+      tEmpty.hero?.ev?.star === tNone.hero?.ev?.star &&
+      tEmpty.hero?.index === tNone.hero?.index,
+    `${tEmpty.hero?.ev?.stakes?.headline} vs ${tNone.hero?.ev?.stakes?.headline}`);
+
+  const wWith = computeWeek(realNow, realPrefs, { excludeIds: realExclude });
+  const wNone = computeWeek(realNow, realPrefs);
+  const bestWith = wWith.plan.best[0];
+  if (bestWith) {
+    const directBest = evalOne(bestWith.m, realPrefs, realNow, { excludeIds: realExclude });
+    ok('★ computeWeek 透传 excludeIds：精选 headline/指数/星级与 evalOne 一致',
+      (bestWith.ev?.stakes?.headline || null) === (directBest.ev?.stakes?.headline || null) &&
+        bestWith.ev?.star === directBest.ev?.star &&
+        bestWith.index === directBest.index,
+      `${bestWith.ev?.stakes?.headline} ${bestWith.ev?.star} ${bestWith.index}`);
+  } else {
+    ok('（跳过：真实快照该周无精选）', true);
+  }
+  ok('★ computeWeek 空 excludeIds 与不传时精选 headline/指数/星级一致',
+    (wNone.plan.best[0]?.ev?.stakes?.headline || null) ===
+      (computeWeek(realNow, realPrefs, { excludeIds: new Set() }).plan.best[0]?.ev?.stakes?.headline || null));
+
+  const anchor = fixtures.find(m => m.st === 'sched' && !m.tbd && E.ts(m.t) > realNow);
+  if (anchor) {
+    const picks = sameNightPicks(anchor, realPrefs, 3, realNow, { excludeIds: realExclude });
+    const consistent = picks.every(p => {
+      const directPick = evalOne(p.m, realPrefs, realNow, { excludeIds: realExclude });
+      return (
+        (p.ev?.stakes?.headline || null) === (directPick.ev?.stakes?.headline || null) &&
+        p.ev?.star === directPick.ev?.star &&
+        p.index === directPick.index
+      );
+    });
+    ok('★ sameNightPicks 透传 excludeIds：headline/指数/星级与 evalOne 一致', consistent);
+  } else {
+    ok('（跳过：真实快照无同夜样本）', true);
+  }
 }
 
 console.log('');

@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 
 import { getFixtures, leagueName, teamName } from '@data/index.js';
 import { computeTonight } from '@core/owl.js';
+import { unrevealedTonightIds } from '@core/reveal.js';
 import { ts } from '@core/engine.js';
 import { hm } from '@core/format.js';
 import {
@@ -261,7 +262,9 @@ async function runReminderSync(prefs: Prefs): Promise<ReminderResult> {
 
     const candidates = new Map<string, Match>();
 
-    const hero = computeTonight(now, prefs).hero;
+    const hero = computeTonight(now, prefs, {
+      excludeIds: unrevealedTonightIds(fixtures, now, prefs.spoilerFree, null),
+    }).hero;
     if (hero?.m && hero.m.st === 'sched' && !hero.m.tbd) {
       candidates.set(hero.m.id, hero.m);
     }

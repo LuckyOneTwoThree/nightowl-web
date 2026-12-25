@@ -247,7 +247,9 @@ export default function MatchScreen() {
   // biome-ignore lint/correctness/useExhaustiveDependencies: rev 是数据修订触发器；body 读模块级 fixtures
   const intel = useMemo(() => {
     if (!match) return null;
-    const { ev, index } = evalOne(match, prefs) as { ev: Ev; index: number };
+    const { ev, index } = evalOne(match, prefs, now, {
+      excludeIds: spoilerExcludedIds,
+    }) as { ev: Ev; index: number };
     return {
       ev,
       index,
@@ -256,7 +258,9 @@ export default function MatchScreen() {
       stats: computeMatchStats(match, null, { excludeIds: spoilerExcludedIds }) as StatsData,
       standings: computeMatchStandings(match, getFixtures(), { nowTs: now, excludeIds: spoilerExcludedIds }) as MatchStandings,
       upcoming: upcomingForTeams(match, undefined, 4, now) as { home: Match[]; away: Match[] },
-      sameNight: sameNightPicks(match, prefs, 3, now) as Entry[],
+      sameNight: sameNightPicks(match, prefs, 3, now, {
+        excludeIds: spoilerExcludedIds,
+      }) as Entry[],
     };
   }, [match, prefs, now, rev, spoilerExcludedIds]);
 

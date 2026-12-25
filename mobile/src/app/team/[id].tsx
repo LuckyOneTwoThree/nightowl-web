@@ -83,11 +83,13 @@ export default function TeamScreen() {
   const featured = live[0] || next;
   const featuredLive = !!featured && stateOf(featured, now) === 'live';
   const upcomingAfterFeature = upcoming.filter(match => match.id !== featured?.id);
-  const featuredIntel = featured ? (evalOne(featured, prefs) as { index: number }) : null;
   const spoilerExcludedIds = useMemo(() => {
     const ids = unrevealedTonightIds(fixtures, now, prefs.spoilerFree, revealedIds);
     return ids.size ? ids : null;
   }, [fixtures, now, prefs.spoilerFree, revealedIds]);
+  const featuredIntel = featured
+    ? (evalOne(featured, prefs, now, { excludeIds: spoilerExcludedIds }) as { index: number })
+    : null;
   const form = useMemo(
     () => (team ? (computeTeamForm(id, null as unknown as object, fixtures, 5, { excludeIds: spoilerExcludedIds, asOfTs: now }) as FormItem[]) : []),
     [id, team, fixtures, spoilerExcludedIds, now]
@@ -268,6 +270,7 @@ export default function TeamScreen() {
                   match={match}
                   now={now}
                   prefs={prefs}
+                  excludeIds={spoilerExcludedIds}
                   onPress={() => openMatch(match.id)}
                 />
               ))}
@@ -287,6 +290,7 @@ export default function TeamScreen() {
                   match={match}
                   now={now}
                   prefs={prefs}
+                  excludeIds={spoilerExcludedIds}
                   onPress={() => openMatch(match.id)}
                 />
               ))}

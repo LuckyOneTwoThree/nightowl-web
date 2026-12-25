@@ -32,6 +32,7 @@ import {
   stateOf,
 } from '@core/owl.js';
 import { queueStatusOf } from '@core/queue.js';
+import { unrevealedTonightIds } from '@core/reveal.js';
 import { countdown as engineCountdown, owlIndex, PRODUCT_WEIGHTS, sleepTier, ts } from '@core/engine.js';
 import { decisionStrip } from '@core/decision-strip.js';
 import { formatSleepHours, sleepLedger } from '@core/sleep.js';
@@ -86,6 +87,7 @@ export default function TonightScreen() {
     }, [])
   );
   const source = useAppStore(state => state.source);
+  const revealedIds = useAppStore(state => state.revealedIds);
   const now = useNow(30_000, focused);
   const { syncing, quickSyncing, syncError } = useSyncState();
   const setPrefs = usePrefsStore(state => state.setPrefs);
@@ -94,9 +96,15 @@ export default function TonightScreen() {
   const [refreshNote, setRefreshNote] = useState<string | null>(null);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: rev 是数据修订触发器；body 读模块级 fixtures
+  const spoilerExcludedIds = useMemo(
+    () => unrevealedTonightIds(getFixtures(), now, prefs.spoilerFree, revealedIds),
+    [now, prefs.spoilerFree, revealedIds, rev]
+  );
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: rev 是数据修订触发器；body 读模块级 fixtures
   const tonight = useMemo(
-    () => computeTonight(now, prefs),
-    [now, prefs, rev]
+    () => computeTonight(now, prefs, { excludeIds: spoilerExcludedIds }),
+    [now, prefs, rev, spoilerExcludedIds]
   ) as {
     night: string;
     slice: Match[];
@@ -132,8 +140,12 @@ export default function TonightScreen() {
   const manualIdSet = useMemo(() => new Set(manualIds), [manualIds]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: rev 是数据修订触发器；body 读模块级 fixtures
   const replay = useMemo(
-    () => computeReplayPicks(now, prefs, 3, { manualIds }) as ReplayPick[],
-    [now, prefs, rev, manualIds]
+    () =>
+      computeReplayPicks(now, prefs, 3, {
+        manualIds,
+        excludeIds: spoilerExcludedIds,
+      }) as ReplayPick[],
+    [now, prefs, rev, manualIds, spoilerExcludedIds]
   );
 
   const isQuietTonight =
@@ -169,7 +181,11 @@ export default function TonightScreen() {
       if (m.st !== 'done' || !m.sc) continue;
       const age = now - ts(m.t);
       if (age <= 0 || age > REPLAY_FALLBACK_WINDOW) continue;
-      const evaluated = evalOne(m, prefs, now, { fixtures: all, standingsCache }) as {
+      const evaluated = evalOne(m, prefs, now, {
+        fixtures: all,
+        standingsCache,
+        excludeIds: spoilerExcludedIds,
+      }) as {
         ev: Entry['ev'];
         index: number;
       };
@@ -213,7 +229,7 @@ export default function TonightScreen() {
       .sort((a, b) => b.score - a.score)
       .slice(0, 3)
       .map(item => item.pick);
-  }, [replay.length, now, prefs, rev, manualIdSet]);
+  }, [replay.length, now, prefs, rev, manualIdSet, spoilerExcludedIds]);
 
   const shownReplays = replay.length > 0 ? replay : fallbackReplays;
   const replaySectionTitle = replay.length > 0 ? '最近值得补看' : '近期精彩回顾';
@@ -405,6 +421,7 @@ export default function TonightScreen() {
           now={now}
           level={heroTier(hero.index) as 'highlight' | 'standard' | 'weak'}
           prefs={prefs}
+          excludedIds={spoilerExcludedIds}
           onPress={openHero}
           onWatch={openHeroWatch}
           onOpenMatch={openMatch}
@@ -471,6 +488,7 @@ export default function TonightScreen() {
                 match={match}
                 now={now}
                 prefs={prefs}
+                excludeIds={spoilerExcludedIds}
                 minefield={tonight.minefieldIds.has(match.id)}
                 isLast={idx === groups.live.length - 1}
                 onPress={() => openMatch(match.id)}
@@ -496,6 +514,7 @@ export default function TonightScreen() {
                   match={match}
                   now={now}
                   prefs={prefs}
+                  excludeIds={spoilerExcludedIds}
                   showDate
                   isLast={idx === nextUpcoming.length - 1}
                   onPress={() => openMatch(match.id)}
@@ -534,6 +553,7 @@ export default function TonightScreen() {
                   match={match}
                   now={now}
                   prefs={prefs}
+                  excludeIds={spoilerExcludedIds}
                   minefield={tonight.minefieldIds.has(match.id)}
                   isLast={idx === arr.length - 1}
                   onPress={() => openMatch(match.id)}
@@ -567,6 +587,7 @@ export default function TonightScreen() {
                   match={match}
                   now={now}
                   prefs={prefs}
+                  excludeIds={spoilerExcludedIds}
                   isLast={idx === groups.finished.length - 1}
                   onPress={() => openMatch(match.id)}
                 />
@@ -647,6 +668,7 @@ function HeroCard({
   now,
   level,
   prefs,
+  excludedIds,
   onPress,
   onWatch,
   onOpenMatch,
@@ -656,6 +678,7 @@ function HeroCard({
   now: number;
   level: 'highlight' | 'standard' | 'weak';
   prefs: ReturnType<typeof usePrefs>;
+  excludedIds?: Set<string> | null;
   onPress: () => void;
   onWatch: () => void;
   onOpenMatch: (id: string) => void;
@@ -675,7 +698,7 @@ function HeroCard({
 
   // 决策条：与桌面同一份语义，移动端折成 2×2；同一屏只出现一次。
   const decision = useMemo(() => {
-    const alternatives = sameNightLighterPicks(hero.m, prefs, 50, now).filter(
+    const alternatives = sameNightLighterPicks(hero.m, prefs, 50, now, { excludeIds }).filter(
       alt => queueStatusOf(watchLater, alt.m.id) !== 'watched'
     );
     const strip = decisionStrip({
@@ -692,7 +715,7 @@ function HeroCard({
       ? alternatives.find(item => item.m.id === strip.alternativeId) ?? null
       : null;
     return { strip, alt };
-  }, [hero, prefs, now, watchLater, scoreVisible]);
+  }, [hero, prefs, now, watchLater, scoreVisible, excludedIds]);
   // 档位由决策条裁决：看完会低于睡眠底线时不再给金色「今晚之选 · 焦点夜」（与桌面端同源 A1）
   const effectiveLevel = (heroDisplayTier(hero, decision.strip) || level) as
     | 'highlight'

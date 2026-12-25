@@ -26,13 +26,23 @@ export const INDEX_HINT =
  * 每行只给取舍需要的四项：双方 / 指数 / 档位 / 剩余睡眠；
  * 动作只有两个：「看这场」（切右栏预览，不改算法计划）与「明早看」（进补看队列）。
  */
-function SameKickoffPanel({ group, expanded, onToggle, activeMatchId, prefs, onSelect, onWatchLater, watchLater = [] }) {
+function SameKickoffPanel({
+  group,
+  expanded,
+  onToggle,
+  activeMatchId,
+  prefs,
+  onSelect,
+  onWatchLater,
+  watchLater = [],
+  excludedIds = null
+}) {
   const [hint, setHint] = useState(null);
   // 同开球最多同时出现 7 场（欧冠整轮 04:00 一起开）。展开后由左栏整体滚动，
   // 不在面板内部再套一层滚动容器 —— 内层滚动会裁掉最后一行和 active 行描边。
   if (group.length < 2) return null;
   const kickoff = String(group[0].t || '').split('T')[1] || '';
-  const indexed = group.map(m => ({ m, index: evalOne(m, prefs).index }));
+  const indexed = group.map(m => ({ m, index: evalOne(m, prefs, undefined, { excludeIds }).index }));
   const topIndex = indexed.reduce((max, x) => Math.max(max, x.index), 0);
   const visible = expanded ? group : [];
 
@@ -58,7 +68,7 @@ function SameKickoffPanel({ group, expanded, onToggle, activeMatchId, prefs, onS
       {expanded && (
         <div id="same-kickoff-list" className="mt-2 space-y-1 rounded-lg bg-surface-panel/30 p-1">
           {visible.map(m => {
-          const { index } = evalOne(m, prefs);
+          const { index } = evalOne(m, prefs, undefined, { excludeIds });
           const ledger = sleepLedgerFor(m, prefs);
           const active = m.id === activeMatchId;
           const queueState = queueStatusOf(watchLater, m.id);
@@ -155,7 +165,8 @@ export default function TonightView({
   onOpenSettings,
   onGoWeek,
   onOpenMorningDigest,
-  queueCount = 0
+  queueCount = 0,
+  excludedIds = null
 }) {
   const { night, slice, hero, focal, minefieldIds, nightState } = tonight;
 
@@ -172,7 +183,7 @@ export default function TonightView({
    */
   const decision = useMemo(() => {
     if (!hero) return null;
-    const alternatives = sameNightLighterPicks(hero.m, prefs, 50, now).filter(
+    const alternatives = sameNightLighterPicks(hero.m, prefs, 50, now, { excludeIds }).filter(
       alt => queueStatusOf(watchLater, alt.m.id) !== 'watched'
     );
     const strip = decisionStrip({
@@ -189,7 +200,7 @@ export default function TonightView({
       ? alternatives.find(alt => alt.m.id === strip.alternativeId) || null
       : null;
     return { strip, alternative: picked };
-  }, [hero, prefs, now, watchLater, revealed]);
+  }, [hero, prefs, now, watchLater, revealed, excludedIds]);
 
   // 档位由决策条裁决：看完会低于睡眠底线时不再给金色「今晚焦点」。
   const tier = heroDisplayTier(hero, decision?.strip || null);
@@ -237,7 +248,7 @@ export default function TonightView({
   };
 
   const renderRow = m => {
-    const { ev, index } = evalOne(m, prefs);
+    const { ev, index } = evalOne(m, prefs, now, { excludeIds });
     const st = stateOf(m, now);
     return (
       <MatchRow
@@ -333,6 +344,7 @@ export default function TonightView({
           onSelect={onSelect}
           onWatchLater={onWatchLater}
           watchLater={watchLater}
+          excludedIds={excludedIds}
         />
       )}
 

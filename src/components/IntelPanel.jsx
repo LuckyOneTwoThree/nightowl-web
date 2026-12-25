@@ -89,8 +89,8 @@ export default function IntelPanel({
 
   const evalResult = useMemo(() => {
     if (propIntel?.ev) return { ev: propIntel.ev, index: propIntel.index };
-    return match ? evalOne(match, prefs) : null;
-  }, [propIntel, match, prefs]);
+    return match ? evalOne(match, prefs, now ?? Date.now(), { excludeIds: excludedIds }) : null;
+  }, [propIntel, match, prefs, now, excludedIds]);
   const ev = evalResult?.ev || null;
   const index = evalResult?.index ?? propIntel?.index ?? 0;
   // 只用到 match.t：先取出来再做依赖，避免把整个 match 放进依赖（父组件每次渲染都传新对象）
@@ -270,7 +270,14 @@ export default function IntelPanel({
             <UpcomingFixtures match={match} prefs={prefs} now={now} onSelect={onSelect} embedded />
           </div>
           <div className="pt-3 lg:pl-2 lg:pt-0">
-            <SameNightPicks match={match} prefs={prefs} now={now} onSelect={onSelect} embedded />
+            <SameNightPicks
+              match={match}
+              prefs={prefs}
+              now={now}
+              onSelect={onSelect}
+              excludedIds={excludedIds}
+              embedded
+            />
           </div>
         </div>
       )}

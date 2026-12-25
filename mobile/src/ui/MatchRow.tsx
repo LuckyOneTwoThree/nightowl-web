@@ -26,6 +26,7 @@ type Props = {
   showTier?: boolean;
   showDate?: boolean;
   isLast?: boolean;
+  excludeIds?: Set<string> | null;
 };
 
 function parseScoreWinner(sc?: string | null): 'h' | 'a' | 'd' | null {
@@ -46,10 +47,15 @@ export const MatchRow = memo(function MatchRow({
   showTier = true,
   showDate = false,
   isLast = false,
+  excludeIds = null,
 }: Props) {
   const { ev, index } = useMemo(
-    () => evalOne(match, prefs) as { ev: Ev & { stakes?: Array<{ label?: string }> }; index: number },
-    [match, prefs]
+    () =>
+      evalOne(match, prefs, now, { excludeIds }) as {
+        ev: Ev & { stakes?: Array<{ label?: string }> };
+        index: number;
+      },
+    [match, prefs, now, excludeIds]
   );
   const state = stateOf(match, now) as string;
   const isLive = state === 'live';

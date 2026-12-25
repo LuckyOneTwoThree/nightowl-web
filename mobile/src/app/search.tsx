@@ -14,12 +14,14 @@ import { Search as SearchIcon, X } from 'lucide-react-native';
 import {
   FOLLOWABLE_LEAGUES,
   LEAGUE_ORDER,
+  getFixtures,
   leagueName,
   teams,
 } from '@data/index.js';
 import { computeScheduleRows } from '@core/owl.js';
+import { unrevealedTonightIds } from '@core/reveal.js';
 import { useNow } from '@/lib/useNow';
-import { useDataRev } from '@/state/app';
+import { useAppStore, useDataRev } from '@/state/app';
 import { usePrefs } from '@/state/prefs';
 import { Crest } from '@/ui/Crest';
 import { EmptyState } from '@/ui/EmptyState';
@@ -34,6 +36,7 @@ export default function SearchScreen() {
   const router = useRouter();
   const prefs = usePrefs();
   const rev = useDataRev();
+  const revealedIds = useAppStore(state => state.revealedIds);
   const now = useNow(60_000);
   const [query, setQuery] = useState('');
   const [debounced, setDebounced] = useState('');
@@ -44,6 +47,12 @@ export default function SearchScreen() {
   }, [query]);
 
   const trimmed = debounced.trim();
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: rev 是数据修订触发器；body 读模块级 fixtures
+  const spoilerExcludedIds = useMemo(
+    () => unrevealedTonightIds(getFixtures(), now, prefs.spoilerFree, revealedIds),
+    [now, prefs.spoilerFree, revealedIds, rev]
+  );
 
   const teamAll = useMemo(() => {
     const q = trimmed.toLowerCase();
@@ -199,6 +208,7 @@ export default function SearchScreen() {
                       match={match}
                       now={now}
                       prefs={prefs}
+                      excludeIds={spoilerExcludedIds}
                       onPress={() => openMatch(match.id)}
                     />
                   ))}

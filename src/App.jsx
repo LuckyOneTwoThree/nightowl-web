@@ -629,6 +629,14 @@ export default function App() {
   const { dataRev, refreshData, bumpDataRev } = useFixturesRefresh();
   const lastSyncTriggerRef = useRef(0);
 
+  // 当前/前一夜猫日已完赛但未揭晓的场次：积分榜、近况、赛季统计、stakes 与比赛详情共用同一集合。
+  // 必须由 App 统一计算，不能每个面板各自判断（旧实现正是这样漏掉积分榜和球队页的）。
+  // biome-ignore lint/correctness/useExhaustiveDependencies: dataRev/clockTs 是失效触发器；body 读 getFixtures()
+  const spoilerExcludedIds = useMemo(
+    () => unrevealedTonightIds(getFixtures(), clockTs, prefs.spoilerFree, revealed),
+    [clockTs, prefs.spoilerFree, revealed, dataRev]
+  );
+
   // 数据健康 / 计划有变 / 单场重查：一套状态与轮询收在 hook 里
   const {
     dataHealth,
@@ -735,7 +743,10 @@ export default function App() {
 
   // ---- 派生数据（分钟粒度重算，故意不依赖秒级 now）----
   // biome-ignore lint/correctness/useExhaustiveDependencies: minuteKey/dataRev 是缓存失效触发器，body 读的是模块级 getFixtures() 与 Date.now()
-  const tonight = useMemo(() => computeTonight(Date.now(), prefs), [minuteKey, prefs, dataRev]);
+  const tonight = useMemo(
+    () => computeTonight(Date.now(), prefs, { excludeIds: spoilerExcludedIds }),
+    [minuteKey, prefs, dataRev, spoilerExcludedIds]
+  );
 
   const manualReplayIds = useMemo(
     () => normalizeQueue(watchLater).map(item => item.id),
@@ -745,8 +756,12 @@ export default function App() {
   // 最近值得补看：只扫描最近 96h（REPLAY_WINDOW_MS），排除今晚已在赛程里的场次；不新增数据源
   // biome-ignore lint/correctness/useExhaustiveDependencies: 同上：靠 minuteKey/dataRev 失效，不把它们读进 body
   const replayPicks = useMemo(
-    () => computeReplayPicks(Date.now(), prefs, 3, { manualIds: manualReplayIds }),
-    [minuteKey, prefs, dataRev, manualReplayIds]
+    () =>
+      computeReplayPicks(Date.now(), prefs, 3, {
+        manualIds: manualReplayIds,
+        excludeIds: spoilerExcludedIds
+      }),
+    [minuteKey, prefs, dataRev, manualReplayIds, spoilerExcludedIds]
   );
 
   /**
@@ -996,8 +1011,15 @@ export default function App() {
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: 靠 minuteKey/dataRev 失效；body 读 Date.now() 与模块级 fixtures
   const week = useMemo(
-    () => (view === 'week' ? computeWeek(Date.now(), prefs, { weekOffset, overrides: activeWeekOverrides }) : null),
-    [view, minuteKey, prefs, dataRev, weekOffset, activeWeekOverrides]
+    () =>
+      view === 'week'
+        ? computeWeek(Date.now(), prefs, {
+            weekOffset,
+            overrides: activeWeekOverrides,
+            excludeIds: spoilerExcludedIds
+          })
+        : null,
+    [view, minuteKey, prefs, dataRev, weekOffset, activeWeekOverrides, spoilerExcludedIds]
   );
 
   /**
@@ -1016,10 +1038,11 @@ export default function App() {
         ? week
         : computeWeek(Date.now(), prefs, {
             weekOffset: 0,
-            overrides: weekOverridesByWeek[currentWeekKey] || EMPTY_WEEK_OVERRIDES
+            overrides: weekOverridesByWeek[currentWeekKey] || EMPTY_WEEK_OVERRIDES,
+            excludeIds: spoilerExcludedIds
           });
     return new Set(w.plan.best.map(e => e.m.id));
-  }, [needCurrentWeekBest, view, week, weekOffset, prefs, weekOverridesByWeek, dataRev, minuteKey]);
+  }, [needCurrentWeekBest, view, week, weekOffset, prefs, weekOverridesByWeek, dataRev, minuteKey, spoilerExcludedIds]);
 
   const visibleScheduleChanges = useMemo(() => {
     if (!scheduleChanges?.items?.length) return null;
@@ -1171,14 +1194,12 @@ export default function App() {
 
   const activeIntel = useMemo(() => {
     if (!activeMatch) return null;
-    const { ev, index } = evalOne(activeMatch, prefs);
+    const { ev, index } = evalOne(activeMatch, prefs, clockTs, { excludeIds: spoilerExcludedIds });
     const tier = sleepTier(activeMatch.t);
     const narrative = narrativeOf(activeMatch, ev, storylines);
     return { ev, index, tier, narrative };
-  }, [activeMatch, prefs]);
+  }, [activeMatch, prefs, clockTs, spoilerExcludedIds]);
 
-  // 今晚已完赛但未揭晓的场次：积分榜、近况、赛季统计和比赛详情共用同一集合。
-  // 必须由 App 统一计算，不能每个面板各自判断（旧实现正是这样漏掉积分榜和球队页的）。
   // biome-ignore lint/correctness/useExhaustiveDependencies: 靠 dataRev/clockTs 失效；body 读 getFixtures()
   const morningDigestAuto = useMemo(
     () =>
@@ -1300,12 +1321,6 @@ export default function App() {
     const id = digestPosition(next).id;
     if (id && id !== activeMatchId) setActiveMatchId(id);
   }, [digestSession, digestPositionInfo.id, queueWatchedIds, markWatchLaterWatched, activeMatchId]);
-
-  // biome-ignore lint/correctness/useExhaustiveDependencies: dataRev/clockTs 是失效触发器；body 读 getFixtures()
-  const spoilerExcludedIds = useMemo(
-    () => unrevealedTonightIds(getFixtures(), clockTs, prefs.spoilerFree, revealed),
-    [clockTs, prefs.spoilerFree, revealed, dataRev]
-  );
 
   // ---- 首屏自动锁定今晚之选（用户零点击即有内容）----
   // ⚠️ 深链 ?match=XXX 可能已失效：分享链接过期、热更新后该场被移除、手填错误。
@@ -1552,6 +1567,7 @@ export default function App() {
                 onGoWeek={() => setView('week')}
                 onOpenMorningDigest={() => setMorningDigestOpen(true)}
                 queueCount={morningPendingCount}
+                excludedIds={spoilerExcludedIds}
               />
             )}
 
@@ -1590,6 +1606,7 @@ export default function App() {
                   revealed={revealed}
                   onReveal={reveal}
                   onOpenStandings={openStandings}
+                  excludedIds={spoilerExcludedIds}
                 />
               </Suspense>
             )}

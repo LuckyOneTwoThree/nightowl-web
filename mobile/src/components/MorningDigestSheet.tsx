@@ -2,10 +2,10 @@ import { useEffect, useState } from 'react';
 import { Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
-import { leagueName, teamName } from '@data/index.js';
+import { getFixtures, leagueName, teamName } from '@data/index.js';
 import { evalOne } from '@core/owl.js';
 import { hm } from '@core/format.js';
-import { completedWatchHint } from '@core/reveal.js';
+import { completedWatchHint, unrevealedTonightIds } from '@core/reveal.js';
 import { summarizeDrama } from '@core/drama.js';
 import { resolveLive } from '@/data/live.js';
 import { usePrefs } from '@/state/prefs';
@@ -85,6 +85,13 @@ export function MorningDigestSheet({
   }, [visible, items, revealedIds, dramaById]);
 
   const firstPending = items.find(entry => entry.match && entry.item.status !== 'watched');
+  const now = Date.now();
+  const spoilerExcludedIds = unrevealedTonightIds(
+    getFixtures(),
+    now,
+    prefs.spoilerFree,
+    revealedIds
+  );
 
   return (
     <Modal
@@ -119,7 +126,9 @@ export function MorningDigestSheet({
               items.map(({ item, match }) => {
                 const shown = !!match && !!revealedIds[match.id];
                 const hasScore = !!match?.sc && match.st === 'done';
-                const ev = match ? (evalOne(match, prefs) as { ev: unknown }).ev : null;
+                const ev = match
+                  ? (evalOne(match, prefs, now, { excludeIds: spoilerExcludedIds }) as { ev: unknown }).ev
+                  : null;
                 const watchHint =
                   !shown && hasScore
                     ? (completedWatchHint as (m: Match, ev?: unknown) => {

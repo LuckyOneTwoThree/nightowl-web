@@ -17,12 +17,13 @@ import {
   owlDayOffset,
 } from '@core/owl.js';
 import { nightOf } from '@core/engine.js';
+import { unrevealedTonightIds } from '@core/reveal.js';
 import { weekdayOf, zhDate } from '@core/format.js';
 import { syncNow } from '@/data/sync/run';
 import StandingsPanel from '@/components/StandingsPanel';
 import { animateLayout } from '@/lib/layoutAnimation';
 import { useNow } from '@/lib/useNow';
-import { useDataRev } from '@/state/app';
+import { useAppStore, useDataRev } from '@/state/app';
 import { usePrefs } from '@/state/prefs';
 import { useSyncState } from '@/data/sync/useSync';
 import { Chip } from '@/ui/Chip';
@@ -61,6 +62,7 @@ export default function ScheduleScreen() {
   const params = useLocalSearchParams<{ q?: string; date?: string; nav?: string }>();
   const prefs = usePrefs();
   const rev = useDataRev();
+  const revealedIds = useAppStore(state => state.revealedIds);
   const [focused, setFocused] = useState(false);
   useFocusEffect(
     useCallback(() => {
@@ -88,6 +90,12 @@ export default function ScheduleScreen() {
 
   const today = nightOf(now);
   const activeDate = selectedDate ?? today;
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: rev 是数据修订触发器；body 读模块级 fixtures
+  const spoilerExcludedIds = useMemo(
+    () => unrevealedTonightIds(getFixtures(), now, prefs.spoilerFree, revealedIds),
+    [now, prefs.spoilerFree, revealedIds, rev]
+  );
 
   useEffect(() => {
     const key = `${params.nav ?? ''}|${params.q ?? ''}|${params.date ?? ''}`;
@@ -437,6 +445,7 @@ export default function ScheduleScreen() {
                   match={item}
                   now={now}
                   prefs={prefs}
+                  excludeIds={spoilerExcludedIds}
                   isLast={isLast}
                   onPress={handleOpenMatch}
                 />

@@ -12,11 +12,22 @@ import { hm } from '../core/format.js';
 import { tierTextClass } from '../core/narrative.js';
 import { Crest, EmptyState, IndexTag, Meta } from './atoms.jsx';
 
-export default function SameNightPicks({ match, prefs, now = Date.now(), onSelect, compact = false, embedded = false }) {
+export default function SameNightPicks({
+  match,
+  prefs,
+  now = Date.now(),
+  onSelect,
+  compact = false,
+  embedded = false,
+  excludedIds = null
+}) {
   // ⚠️ hooks 必须在 early-return 之前调用（同 UpcomingFixtures：match null→非 null
   // 的切换路径会让 hooks 数量变化，React 直接抛错整页白屏）。
   // 判空放钩子内：sameNightPicks 首行就读 m.t，不接 null。
-  const picks = useMemo(() => (match ? sameNightPicks(match, prefs, 3, now) : []), [match, prefs, now]);
+  const picks = useMemo(
+    () => (match ? sameNightPicks(match, prefs, 3, now, { excludeIds: excludedIds }) : []),
+    [match, prefs, now, excludedIds]
+  );
 
   if (!match) {
     if (compact || embedded) return null;

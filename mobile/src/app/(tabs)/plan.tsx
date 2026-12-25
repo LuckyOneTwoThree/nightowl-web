@@ -17,6 +17,7 @@ import {
 
 import { getFixtures, leagueName, teamName } from '@data/index.js';
 import { computeWeek } from '@core/owl.js';
+import { unrevealedTonightIds } from '@core/reveal.js';
 import { detectCrunchPeriods } from '@core/crunch.js';
 import { mondayOfWall, nightOf, owlDay, sleepTier, PRODUCT_PLAN_OPTS } from '@core/engine.js';
 import { hasAnyWeekOverride, normalizeWeekOverrides } from '@core/week-overrides.js';
@@ -24,7 +25,7 @@ import { weekRiskBands, weekBestEmptyState } from '@core/week-risk.js';
 import { hm, hmCost, zhDate } from '@core/format.js';
 import { animateLayout } from '@/lib/layoutAnimation';
 import { useNow } from '@/lib/useNow';
-import { useDataRev } from '@/state/app';
+import { useAppStore, useDataRev } from '@/state/app';
 import { usePrefs, usePrefsStore } from '@/state/prefs';
 import { toast } from '@/state/toast';
 import { useWeekOverridesStore } from '@/state/weekOverrides';
@@ -79,6 +80,7 @@ export default function PlanScreen() {
   const prefs = usePrefs();
   const setBudget = usePrefsStore(state => state.setBudget);
   const rev = useDataRev();
+  const revealedIds = useAppStore(state => state.revealedIds);
   const [focused, setFocused] = useState(false);
   useFocusEffect(
     useCallback(() => {
@@ -110,6 +112,12 @@ export default function PlanScreen() {
   );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: rev 是数据修订触发器；body 读模块级 fixtures
+  const spoilerExcludedIds = useMemo(
+    () => unrevealedTonightIds(getFixtures(), now, prefs.spoilerFree, revealedIds),
+    [now, prefs.spoilerFree, revealedIds, rev]
+  );
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: rev 是数据修订触发器；body 读模块级 fixtures
   const week = useMemo(
     // 周偏移只移动「看哪一周」的锚点；可排性始终用真实 now（后移 now 会把未来周
     // 前半段误判成历史，见 core computeWeek 的 weekOffset 语义）
@@ -117,8 +125,9 @@ export default function PlanScreen() {
       computeWeek(now, prefs, {
         weekOffset,
         overrides: weekOffset >= 0 ? activeOverrides : undefined,
+        excludeIds: spoilerExcludedIds,
       }) as unknown as WeekData,
-    [now, weekOffset, prefs, rev, activeOverrides]
+    [now, weekOffset, prefs, rev, activeOverrides, spoilerExcludedIds]
   );
 
   const start = week.weekStartStr;

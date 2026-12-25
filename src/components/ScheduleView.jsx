@@ -33,6 +33,7 @@ const LEAGUE_HINT = '这里是「看哪些联赛」，与设置里的「关注�
  * 全季 1,897 场的检索与浏览。长列表走虚拟滚动。
  */
 export default function ScheduleView({
+  excludedIds = null,
   rows,
   filters,
   onFiltersChange,
@@ -195,12 +196,12 @@ export default function ScheduleView({
     return m => {
       let hit = byId.get(m.id);
       if (!hit) {
-        hit = evalOne(m, prefs, minuteNow, { fixtures: all, standingsCache });
+        hit = evalOne(m, prefs, minuteNow, { fixtures: all, standingsCache, excludeIds: excludedIds });
         byId.set(m.id, hit);
       }
       return hit;
     };
-  }, [prefs, minuteNow, rows]);
+  }, [prefs, minuteNow, rows, excludedIds]);
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-2 overflow-hidden">

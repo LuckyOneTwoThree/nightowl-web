@@ -19,12 +19,12 @@ import { normalizeWeekOverrides } from './week-overrides.js';
 
 const DAY_MS = 86400000;
 
-function buildStakesMap(matches, allFixtures, nowTs) {
+function buildStakesMap(matches, allFixtures, nowTs, excludeIds = null) {
   const map = new Map();
   const standingsCache = new Map();
   for (const m of matches || []) {
     if (!m?.id) continue;
-    const stakes = computeMatchStakes(m, allFixtures, { nowTs, standingsCache });
+    const stakes = computeMatchStakes(m, allFixtures, { nowTs, standingsCache, excludeIds });
     if (stakes) map.set(m.id, stakes);
   }
   return map;
@@ -59,14 +59,15 @@ function isPickable(m, nowTs) {
 /* 今晚                                                                */
 /* ------------------------------------------------------------------ */
 
-export function computeTonight(nowTs, prefs) {
+export function computeTonight(nowTs, prefs, opts = {}) {
   const all = getFixtures();
   const night = E.nightOf(nowTs);
   const slice = all.filter(m => E.owlDay(m.t) === night).sort(byTs);
+  const excludeIds = opts?.excludeIds || null;
 
   // slice 供展示（含刚终场、待录比分的场次）；算法只吃尚未结束的
   const pickable = slice.filter(m => isPickable(m, nowTs));
-  const stakesById = buildStakesMap(pickable, all, nowTs);
+  const stakesById = buildStakesMap(pickable, all, nowTs, excludeIds);
 
   const { hero, extras } = E.pickToday(
     pickable,
@@ -83,7 +84,7 @@ export function computeTonight(nowTs, prefs) {
   let focal = null;
   if (!hero) {
     const futureSched = all.filter(m => m.st === 'sched' && !m.tbd && E.ts(m.t) > nowTs);
-    const focalStakes = buildStakesMap(futureSched, all, nowTs);
+    const focalStakes = buildStakesMap(futureSched, all, nowTs, excludeIds);
     focal = E.nextFocal(all, REC_MAP, rivalries, storylines, prefs.followedTeams, nowTs, prefs.followedLeagues, {
       stakesById: focalStakes
     });
@@ -259,7 +260,7 @@ export function computeWeek(nowTs, prefs, opts = {}) {
   const overrides = normalizeWeekOverrides(opts.overrides);
   const blockedSet = new Set(overrides.blockedNights);
   const actionableMatches = matches.filter(m => isPickable(m, nowTs));
-  const stakesById = buildStakesMap(actionableMatches, allFixtures, nowTs);
+  const stakesById = buildStakesMap(actionableMatches, allFixtures, nowTs, opts.excludeIds || null);
 
   const plan = E.planWeek(
     actionableMatches,
@@ -409,7 +410,8 @@ export function evalOne(m, prefs, nowTs = Date.now(), opts = {}) {
       ? opts.stakes
       : computeMatchStakes(m, opts?.fixtures || getFixtures(), {
           nowTs,
-          standingsCache: opts?.standingsCache
+          standingsCache: opts?.standingsCache,
+          excludeIds: opts?.excludeIds || null
         });
   const ev = E.evaluate(m, REC_MAP, rivalries, storylines, prefs.followedTeams, prefs.followedLeagues, { stakes });
   return { ev, index: E.owlIndex(ev, m, E.PRODUCT_WEIGHTS) };
@@ -452,7 +454,10 @@ export function rankReplayPicks(matches, nowTs, prefs, limit = 3, opts = {}) {
     if (age < 0 || age > REPLAY_WINDOW_MS) continue;
     if (currentIds.has(m.id)) continue;
 
-    const { ev, index } = evalOne(m, prefs);
+    const { ev, index } = evalOne(m, prefs, nowTs, {
+      fixtures: matches,
+      excludeIds: opts?.excludeIds || null
+    });
     const replayFlag = !!ev.rec?.replay;
     if (!ev.isFollowed && !replayFlag && ev.star < 2) continue;
 
@@ -508,10 +513,11 @@ export function liveCountAt(nowTs) {
  * 一个回答「这场之后还有什么」，一个回答「今晚还有什么」。
  * 排除当前场次、tbd、已结束；按夜猫指数降序取前 limit 场。
  */
-export function sameNightPicks(m, prefs, limit = 3, nowTs = Date.now()) {
+export function sameNightPicks(m, prefs, limit = 3, nowTs = Date.now(), opts = {}) {
   const night = E.owlDay(m.t);
   const all = getFixtures();
   const standingsCache = new Map();
+  const excludeIds = opts?.excludeIds || null;
   return all
     .filter(
       x =>
@@ -521,7 +527,7 @@ export function sameNightPicks(m, prefs, limit = 3, nowTs = Date.now()) {
         isPickable(x, nowTs)
     )
     .map(x => {
-      const { ev } = evalOne(x, prefs, nowTs, { fixtures: all, standingsCache });
+      const { ev } = evalOne(x, prefs, nowTs, { fixtures: all, standingsCache, excludeIds });
       return {
         m: x,
         ev,
@@ -540,12 +546,13 @@ export function sameNightPicks(m, prefs, limit = 3, nowTs = Date.now()) {
  * 所以先按结束时间筛/排，再把指数交给 decisionStrip 的 60% 门槛判断。
  * 若沿用 sameNightPicks 的指数前 4，Hero 通常就是当晚最高分，早结束的场次天然被挤掉。
  */
-export function sameNightLighterPicks(m, prefs, limit = 50, nowTs = Date.now()) {
+export function sameNightLighterPicks(m, prefs, limit = 50, nowTs = Date.now(), opts = {}) {
   const night = E.owlDay(m.t);
   const currentEnd = E.ts(m.t) + E.MATCH_DURATION_MS;
   if (!Number.isFinite(currentEnd)) return [];
   const all = getFixtures();
   const standingsCache = new Map();
+  const excludeIds = opts?.excludeIds || null;
   return all
     .filter(
       x =>
@@ -555,7 +562,7 @@ export function sameNightLighterPicks(m, prefs, limit = 50, nowTs = Date.now()) 
         isPickable(x, nowTs)
     )
     .map(x => {
-      const { ev } = evalOne(x, prefs, nowTs, { fixtures: all, standingsCache });
+      const { ev } = evalOne(x, prefs, nowTs, { fixtures: all, standingsCache, excludeIds });
       return {
         m: x,
         ev,
