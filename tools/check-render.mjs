@@ -1023,15 +1023,23 @@ app.whenReady().then(async () => {
     for (let i = 0; i < 20; i++) {
       listRevealBefore = await win.webContents.executeJavaScript(`
         (() => {
+          // 揭晓按钮已移出 role=button 行（避免嵌套交互控件），与行同处一个 relative 包裹层
           const rows = [...document.querySelectorAll('main > section [role="button"]')];
-          const row = rows.find(r =>
-            [...r.querySelectorAll('button')].some(b => (b.textContent || '').trim() === '揭晓')
-          );
-          if (!row) return { found: false };
+          let row = null;
+          let btn = null;
+          for (const r of rows) {
+            const scope = r.parentElement || r;
+            const found = [...scope.querySelectorAll('button')].find(
+              b => (b.textContent || '').trim() === '揭晓'
+            );
+            if (found) {
+              row = scope;
+              btn = found;
+              break;
+            }
+          }
+          if (!row || !btn) return { found: false };
           row.setAttribute('data-reveal-test', '1');
-          const btn = [...row.querySelectorAll('button')].find(
-            b => (b.textContent || '').trim() === '揭晓'
-          );
           btn.click();
           return { found: true, text: row.textContent.slice(0, 160) };
         })()
