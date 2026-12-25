@@ -60,6 +60,8 @@ console.log('一、时间与转义');
 {
   ok('反斜杠先转义再处理分隔符', escapeText('a\\b;c,d') === 'a\\\\b\\;c\\,d', escapeText('a\\b;c,d'));
   ok('换行转成字面量 \\n', escapeText('上半场\n下半场') === '上半场\\n下半场', escapeText('上半场\n下半场'));
+  ok('★ 孤立 \\r 同样转义为字面量 \\n', escapeText('a\rb') === 'a\\nb', JSON.stringify(escapeText('a\rb')));
+  ok('CRLF 只转义一次', escapeText('a\r\nb') === 'a\\nb', JSON.stringify(escapeText('a\r\nb')));
 }
 {
   // 中文队名：按字节折行，续行以空格开头且不超过 75 字节
