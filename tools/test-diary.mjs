@@ -97,6 +97,26 @@ check('buildSeasonReport respects spoilerFree + revealedIds isolation', () => {
   assert.equal(arsFull.winRate, 33);
 });
 
+check('buildSeasonReport hides stamp distribution and recent entries for unrevealed matches', () => {
+  let diary = null;
+  diary = upsertDiaryEntry(diary, { matchId: 'f1', mode: 'second_half', stamp: 'epic' }, 1000);
+  diary = upsertDiaryEntry(diary, { matchId: 'f2', mode: 'replay', stamp: 'sleepy' }, 2000);
+  diary = upsertDiaryEntry(diary, { matchId: 'f3', mode: 'replay', stamp: 'disaster' }, 3000);
+
+  const masked = buildSeasonReport(diary, sampleFixtures, { spoilerFree: true }, ['f1']);
+  assert.deepEqual(masked.safeSummary.byStamp, { epic: 1, heartbreak: 0, sleepy: 0, disaster: 0 });
+  assert.deepEqual(masked.recentEntries.map(e => e.matchId), ['f1']);
+
+  const full = buildSeasonReport(diary, sampleFixtures, { spoilerFree: true }, ['f1', 'f2', 'f3']);
+  assert.equal(full.safeSummary.byStamp.sleepy, 1);
+  assert.equal(full.safeSummary.byStamp.disaster, 1);
+  assert.equal(full.recentEntries.length, 3);
+
+  const off = buildSeasonReport(diary, sampleFixtures, { spoilerFree: false }, []);
+  assert.equal(off.safeSummary.byStamp.sleepy, 1);
+  assert.equal(off.recentEntries.length, 3);
+});
+
 check('buildSeasonReport counts worthIt only for totalGoals >= 3 and masks live mode until revealed', () => {
   const fixtures = [
     { id: 'g1', h: 'ARS', a: 'MCI', t: '2026-11-15T04:00', st: 'done', sc: '1-1' },

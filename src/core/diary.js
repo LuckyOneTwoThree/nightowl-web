@@ -287,7 +287,11 @@ export function buildSeasonReport(diaryOrEntries, fixtures = [], prefs = {}, rev
 
   for (const entry of entryList) {
     byMode[entry.mode] = (byMode[entry.mode] || 0) + 1;
-    byStamp[entry.stamp] = (byStamp[entry.stamp] || 0) + 1;
+    const canInspectScore = !spoilerFree || revealedSet.has(entry.matchId);
+    // 防剧透下未揭晓场次的印章类型/口碑同样会泄露赛果，不计入分布
+    if (canInspectScore) {
+      byStamp[entry.stamp] = (byStamp[entry.stamp] || 0) + 1;
+    }
 
     const m = matchById.get(entry.matchId);
     if (!m) continue;
@@ -309,7 +313,6 @@ export function buildSeasonReport(diaryOrEntries, fixtures = [], prefs = {}, rev
       }
     }
 
-    const canInspectScore = !spoilerFree || revealedSet.has(entry.matchId);
     const parsedScore = m.st === 'done' ? parseMatchScore(m.sc) : null;
 
     if (!canInspectScore) {
@@ -369,6 +372,9 @@ export function buildSeasonReport(diaryOrEntries, fixtures = [], prefs = {}, rev
     outcomeSummary,
     teamRecords,
     persona: resolvePersona(safeSummary, outcomeSummary),
-    recentEntries: entryList.slice(0, 12)
+    recentEntries: (spoilerFree
+      ? entryList.filter(entry => revealedSet.has(entry.matchId))
+      : entryList
+    ).slice(0, 12)
   };
 }
