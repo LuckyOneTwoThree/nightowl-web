@@ -82,15 +82,20 @@ function analyzeTimeline(normalizedEvents, finalScore) {
     }
     if (item.type === 'goal' || item.type === 'own') {
       goalEventsCount += 1;
-      if (isLateDramaClock(item.clock)) {
-        hasLateGoal = true;
-      }
       if (item.side === 'h' || item.side === 'a') {
         sidedGoalCount += 1;
+        const beforeDiff = tempH - tempA;
         if (item.side === 'h') tempH += 1;
         else tempA += 1;
-
         const diff = tempH - tempA;
+
+        // FR-M1-02：85'+ 进球必须真正改变领先关系，或把分差从 >1 拉至 ≤1
+        if (isLateDramaClock(item.clock)) {
+          const changedLead = signOf(diff) !== signOf(beforeDiff);
+          const pulledToOne = Math.abs(diff) <= 1 && Math.abs(beforeDiff) > 1;
+          if (changedLead || pulledToOne) hasLateGoal = true;
+        }
+
         if (diff === 0) {
           equalizedCount += 1;
         } else {
@@ -116,7 +121,7 @@ function analyzeTimeline(normalizedEvents, finalScore) {
   return {
     hasComeback: consistent && hasComeback,
     isSeeSaw: consistent && equalizedCount >= 2,
-    hasLateGoal,
+    hasLateGoal: consistent && hasLateGoal,
     hasRedOrPenalty,
     consistent
   };
@@ -184,7 +189,14 @@ export function summarizeDrama(match, recapEvents = null) {
     : { hasComeback: false, isSeeSaw: false, hasLateGoal: false, hasRedOrPenalty: false };
 
   const picked = [];
-  if (hasEvents && timeline.hasLateGoal && finalDiff != null && finalDiff <= 1 && totalGoals >= 1) {
+  if (
+    hasEvents &&
+    timeline.consistent &&
+    timeline.hasLateGoal &&
+    finalDiff != null &&
+    finalDiff <= 1 &&
+    totalGoals >= 1
+  ) {
     picked.push(DRAMA_TAGS.LATE_DRAMA);
   }
   if (hasEvents && timeline.hasComeback) {
@@ -199,7 +211,7 @@ export function summarizeDrama(match, recapEvents = null) {
   if (hasEvents && timeline.hasRedOrPenalty) {
     picked.push(DRAMA_TAGS.CARDS_PENALTY);
   }
-  if (totalGoals === 0 && !timeline.hasRedOrPenalty) {
+  if (finalScore && totalGoals === 0 && !timeline.hasRedOrPenalty) {
     picked.push(DRAMA_TAGS.GOALLESS);
   }
 

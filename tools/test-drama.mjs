@@ -101,6 +101,26 @@ check('乌龙球 side 错向与终场比分不自洽时，禁用虚假反转推�
   assert.deepEqual(out.pulseMinutes, [20, 40, 75]);
 });
 
+check('部分事件与终场比分不自洽时不出终场悬念', () => {
+  const partial = { id: 'm9', h: 'ARS', a: 'CHE', st: 'done', sc: '2-1' };
+  const onlyLate = summarizeDrama(partial, [{ type: 'goal', side: 'h', clock: "90+2'" }]);
+  assert.equal(onlyLate.tags.some(t => t.id === DRAMA_TAGS.LATE_DRAMA.id), false);
+
+  const mismatch = summarizeDrama(partial, [
+    { type: 'goal', side: 'h', clock: "10'" },
+    { type: 'goal', side: 'h', clock: "90+2'" }
+  ]);
+  assert.equal(mismatch.tags.some(t => t.id === DRAMA_TAGS.LATE_DRAMA.id), false);
+});
+
+check('无终场比分时黄牌/VAR 不出颗粒无收', () => {
+  const noScore = { id: 'm10', h: 'ARS', a: 'CHE', st: 'done', sc: null };
+  const yellow = summarizeDrama(noScore, [{ type: 'yellow', side: 'h', clock: "55'" }]);
+  assert.equal(yellow.tags.some(t => t.id === DRAMA_TAGS.GOALLESS.id), false);
+  const varOnly = summarizeDrama(noScore, [{ type: 'var', side: 'a', clock: "70'" }]);
+  assert.equal(varOnly.tags.some(t => t.id === DRAMA_TAGS.GOALLESS.id), false);
+});
+
 check('防剧透序列化逆向审计：返回体绝不泄露比分、主客方向或队名三字码', () => {
   const m = { id: 'm8', h: 'ARS', a: 'MCI', st: 'done', sc: '3-2' };
   const out = summarizeDrama(m, [
