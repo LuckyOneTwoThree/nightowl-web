@@ -87,10 +87,26 @@ export async function assertPublicDestination(hostname, rules = {}, lookupFn = d
     throw new ProxyError('blocked', `拒绝访问内网主机：${host}`, 403);
   }
   let addrs;
+  const dnsTimeoutMs =
+    Number.isFinite(rules?.proxy?.dnsTimeoutMs) && rules.proxy.dnsTimeoutMs > 0
+      ? rules.proxy.dnsTimeoutMs
+      : 5000;
+  let dnsTimer = null;
   try {
-    addrs = await lookupFn(host, { all: true, verbatim: true });
+    addrs = await Promise.race([
+      lookupFn(host, { all: true, verbatim: true }),
+      new Promise((_, reject) => {
+        dnsTimer = setTimeout(() => {
+          reject(new ProxyError('network', `域名解析超时（${dnsTimeoutMs}ms）：${host}`, 504));
+        }, dnsTimeoutMs);
+        if (typeof dnsTimer.unref === 'function') dnsTimer.unref();
+      })
+    ]);
   } catch (err) {
+    if (err instanceof ProxyError) throw err;
     throw new ProxyError('network', `域名解析失败：${host}（${err?.code || err?.message || err}）`, 504);
+  } finally {
+    if (dnsTimer) clearTimeout(dnsTimer);
   }
   if (!Array.isArray(addrs) || addrs.length === 0) {
     throw new ProxyError('network', `域名未返回有效解析记录：${host}`, 504);

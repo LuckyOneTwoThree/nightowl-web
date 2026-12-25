@@ -389,6 +389,22 @@ console.log('六、DNS 重绑定拦截与 304 条件请求透传');
   );
   ok('★ allowedHosts 精确命中的公网域名返回钉扎地址', pinnedExact?.address === '1.1.1.1');
 
+  let dnsTimeoutErr = null;
+  const dnsStarted = Date.now();
+  try {
+    await assertPublicDestination(
+      'slow-dns.example.com',
+      { proxy: { dnsTimeoutMs: 60 } },
+      () => new Promise(() => {})
+    );
+  } catch (err) {
+    dnsTimeoutErr = err;
+  }
+  ok('★ DNS 解析挂起时按超时拒绝（504），不无限占用并发槽',
+    dnsTimeoutErr?.status === 504 && dnsTimeoutErr?.kind === 'network' && /超时/.test(dnsTimeoutErr?.message || '') &&
+      Date.now() - dnsStarted < 1000,
+    `${dnsTimeoutErr?.status} ${dnsTimeoutErr?.message} ${Date.now() - dnsStarted}ms`);
+
   const dnsProxy = createProxy(
     { proxy: { allowedHosts: [], allowedHostSuffixes: ['example.com'] } },
     { warn() {}, error() {} },
