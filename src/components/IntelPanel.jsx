@@ -81,6 +81,7 @@ export default function IntelPanel({
   onToggleCutIn = null,
   onToggleRadar = null,
   diaryEntry = null,
+  spoilerFree = false,
   revealed = false,
   onSaveDiary = null,
   onRemoveDiary = null,
@@ -131,7 +132,9 @@ export default function IntelPanel({
     index,
     prefs,
     now: now ?? Date.now(),
-    followed: !!ev.isFollowed
+    followed: !!ev.isFollowed,
+    spoilerFree,
+    revealed
   });
 
   return (
