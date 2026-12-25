@@ -26,21 +26,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-
-let appDir = process.argv[2];
-if (!appDir) {
-  const candidates = [
-    'release/win-unpacked/resources/app',
-    'release/win-arm64-unpacked/resources/app'
-  ];
-  appDir = candidates.map(c => resolve(ROOT, c)).find(existsSync);
-}
-if (!appDir || !existsSync(appDir)) {
-  console.error('✗ 未找到打包产物目录。先执行：npx electron-builder --win --dir --publish never');
-  process.exit(1);
-}
-appDir = resolve(appDir);
-console.log(`产物: ${appDir.replace(ROOT, '.')}`);
+const ARGS = process.argv.slice(2);
+const STATIC = ARGS.includes('--static');
 
 let pass = 0;
 let fail = 0;
@@ -55,6 +42,152 @@ const ok = (name, cond, detail = '') => {
     console.log(`  ❌ ${name}${detail ? `\n       ${detail}` : ''}`);
   }
 };
+
+function finish() {
+  console.log('');
+  console.log('────────────────────────────────────────────────────');
+  console.log(`通过 ${pass} 项，失败 ${fail} 项`);
+  if (fail > 0) {
+    failures.forEach(f => console.log('  · ' + f));
+    process.exit(1);
+  }
+}
+
+/* ---------- 静态模式：不依赖 electron-builder 产物，PR CI 可跑 ---------- */
+function matchFilesPattern(rel, pattern) {
+  const p = pattern.replace(/^\.\//, '');
+  if (p.endsWith('/**/*')) {
+    const dir = p.slice(0, -5);
+    return rel === dir || rel.startsWith(`${dir}/`);
+  }
+  if (p.endsWith('/**')) {
+    const dir = p.slice(0, -3);
+    return rel === dir || rel.startsWith(`${dir}/`);
+  }
+  if (p.includes('*')) {
+    const escaped = p
+      .split('*')
+      .map(s => s.replace(/[.+?^${}()|[\]\\]/g, '\\$&'))
+      .join('[^/]*');
+    return new RegExp(`^${escaped}$`).test(rel);
+  }
+  return rel === p;
+}
+
+function isIncludedInBuildFiles(rel, files) {
+  let included = false;
+  for (const raw of files || []) {
+    const neg = String(raw).startsWith('!');
+    const pat = neg ? String(raw).slice(1) : String(raw);
+    if (matchFilesPattern(rel, pat)) included = !neg;
+  }
+  return included;
+}
+
+if (STATIC) {
+  console.log('打包自检（静态模式：源码相对 import + build.files 覆盖 + 敏感文件排除）');
+  const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'));
+  const buildFiles = pkg.build?.files || [];
+
+  console.log('');
+  console.log('一、相对 import 可解析性（仓库源码 server + electron + src/core）');
+  const scanTargets = [];
+  const pushJs = dir => {
+    if (!existsSync(dir)) return;
+    for (const f of readdirSync(dir, { withFileTypes: true })) {
+      const p = join(dir, f.name);
+      if (f.isDirectory()) pushJs(p);
+      else if (f.name.endsWith('.js') || f.name.endsWith('.mjs')) scanTargets.push(p);
+    }
+  };
+  pushJs(join(ROOT, 'server'));
+  pushJs(join(ROOT, 'src', 'core'));
+  if (existsSync(join(ROOT, 'electron'))) {
+    for (const f of readdirSync(join(ROOT, 'electron'))) {
+      if (f.endsWith('.cjs') || f.endsWith('.mjs')) scanTargets.push(join(ROOT, 'electron', f));
+    }
+  }
+  ok(`扫描模块数 ${scanTargets.length}`, scanTargets.length >= 16, '过少说明扫描范围失效');
+  const missing = [];
+  for (const file of scanTargets) {
+    const text = readFileSync(file, 'utf8');
+    const refs = [
+      ...text.matchAll(/from\s+['"](\.[^'"]+)['"]/g),
+      ...text.matchAll(/import\(\s*['"](\.[^'"]+)['"]\s*\)/g),
+      ...text.matchAll(/require\(\s*['"](\.[^'"]+)['"]\s*\)/g)
+    ].map(m => m[1]);
+    for (const rel of refs) {
+      const target = resolve(dirname(file), rel);
+      if (!existsSync(target)) missing.push(`${file.replace(ROOT, '.')} → ${rel}`);
+    }
+  }
+  ok('★ 所有相对 import 目标存在（0 缺失）', missing.length === 0,
+    missing.slice(0, 6).join('；') + (missing.length > 6 ? ` … 共 ${missing.length}` : ''));
+
+  console.log('');
+  console.log('二、build.files 覆盖关键运行时文件');
+  const required = [
+    'electron/main.cjs',
+    'electron/preload.cjs',
+    'src/core/engine.js',
+    'src/core/media.js',
+    'src/data/fixtures.json',
+    'src/data/fixtures-meta.json',
+    'src/data/teams.json',
+    'server/rules.json',
+    'server/scraper-alias.json',
+    'server/espn-alias.json',
+    'build/icon.png',
+    'package.json'
+  ];
+  for (const f of required) {
+    ok(`${f} 存在且被 build.files 覆盖`,
+      existsSync(join(ROOT, f)) && isIncludedInBuildFiles(f, buildFiles),
+      existsSync(join(ROOT, f)) ? '未被 build.files 覆盖' : '仓库中不存在');
+  }
+  ok('build/icon.ico（exe 图标源）存在', existsSync(join(ROOT, 'build', 'icon.ico')));
+  ok('electron-updater 仍是生产依赖',
+    Boolean(pkg.dependencies?.['electron-updater']), JSON.stringify(pkg.dependencies || {}));
+
+  console.log('');
+  console.log('三、本地敏感文件不得进入产物');
+  ok('server/*.local.json 被 build.files 排除',
+    !isIncludedInBuildFiles('server/tv-channels.local.json', buildFiles));
+  ok('server/cache/** 被 build.files 排除',
+    !isIncludedInBuildFiles('server/cache/user-data/fixtures.json', buildFiles));
+
+  console.log('');
+  console.log('四、构建产物（若已执行 npm run build）');
+  if (existsSync(join(ROOT, 'dist'))) {
+    ok('dist/index.html 存在', existsSync(join(ROOT, 'dist', 'index.html')));
+    const assets = join(ROOT, 'dist', 'assets');
+    const hasChunks =
+      existsSync(assets) &&
+      readdirSync(assets).some(f => f.startsWith('index-') && (f.endsWith('.js') || f.endsWith('.css')));
+    ok('dist chunk（index-*.js / *.css）', hasChunks);
+  } else {
+    console.log('  （dist 尚未构建，跳过产物断言；CI 在 npm run build 之后执行本步骤）');
+  }
+
+  finish();
+  process.exit(0);
+}
+
+let appDir = ARGS.find(a => !a.startsWith('--'));
+if (!appDir) {
+  const candidates = [
+    'release/win-unpacked/resources/app',
+    'release/win-arm64-unpacked/resources/app',
+    'release/linux-unpacked/resources/app'
+  ];
+  appDir = candidates.map(c => resolve(ROOT, c)).find(existsSync);
+}
+if (!appDir || !existsSync(appDir)) {
+  console.error('✗ 未找到打包产物目录。先执行：npx electron-builder --win --dir --publish never');
+  process.exit(1);
+}
+appDir = resolve(appDir);
+console.log(`产物: ${appDir.replace(ROOT, '.')}`);
 
 /* ---------- ① 相对 import 扫描 ---------- */
 console.log('');

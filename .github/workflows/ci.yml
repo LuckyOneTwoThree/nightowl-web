@@ -43,6 +43,11 @@ jobs:
       - name: Build production bundle
         run: npm run build
 
+      # 打包自检的静态部分：相对 import 可解析、build.files 覆盖关键运行时文件、
+      # 本地敏感文件被排除。不依赖 electron-builder 产物，PR 阶段即可拦截漏打包回归。
+      - name: Package static self-check
+        run: npm run verify:package:static
+
       - name: Run test:all (units + secrets + biome lint)
         run: npm run test:all
 
