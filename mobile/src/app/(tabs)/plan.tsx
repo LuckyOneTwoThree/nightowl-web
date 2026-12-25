@@ -111,8 +111,11 @@ export default function PlanScreen() {
     [now, weekOffset]
   );
   const activeOverrides = useMemo(
-    () => normalizeWeekOverrides(byWeek[activeWeekKey]),
-    [byWeek, activeWeekKey]
+    () =>
+      weekOffset >= 0
+        ? normalizeWeekOverrides(byWeek[activeWeekKey])
+        : { pinnedIds: [], excludedIds: [], blockedNights: [] },
+    [byWeek, activeWeekKey, weekOffset]
   );
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: rev 是数据修订触发器；body 读模块级 fixtures
