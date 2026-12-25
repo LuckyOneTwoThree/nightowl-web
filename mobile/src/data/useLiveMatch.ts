@@ -10,7 +10,6 @@ export type LiveEvent = {
   clock: string;
   type: string;
   typeText: string;
-  text: string;
   side: 'h' | 'a' | null;
 };
 

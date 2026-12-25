@@ -20,6 +20,7 @@ import {
 } from '../server/live.js';
 import { createServer } from '../server/index.js';
 import { loadRules } from '../server/proxy.js';
+import { eventKey } from '../src/core/live-events.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const fixtures = JSON.parse(readFileSync(resolve(ROOT, 'src/data/fixtures.json'), 'utf8'));
@@ -129,6 +130,13 @@ console.log('四、summary → 实时比分/事件');
       r.events[2].type === 'penalty'
   );
   ok('事件归属到正确一方', r.events[0].side === 'h' && r.events[1].side === 'a');
+  ok('★ 事件 DTO 不包含 ESPN 原文 text（防剧透比分泄露）',
+    r.events.every(ev => !('text' in ev)) && !JSON.stringify(r.events).includes('Bournemouth 1'),
+    JSON.stringify(r.events));
+  ok('★ 去重键改用 clock|type|side，不依赖原文',
+    eventKey({ clock: "6'", type: 'goal', side: 'h', text: 'Goal! Bournemouth 1, Sunderland 0.' }) === "6'|goal|h" &&
+      eventKey({ clock: "6'", type: 'goal', side: 'a' }) === "6'|goal|a",
+    eventKey(r.events[0]));
 
   const swappedSummary = {
     ...summary,
@@ -309,7 +317,7 @@ console.log('七、HTTP 端点');
     statusText: '进行中',
     minuteLabel: "67'",
     score: { h: 2, a: 0 },
-    events: [{ clock: "6'", type: 'goal', text: 'Goal!', side: 'h' }]
+    events: [{ clock: "6'", type: 'goal', typeText: 'Goal', side: 'h' }]
   };
 
   let called = 0;
@@ -357,7 +365,7 @@ console.log('八、/api/recap：只对已完赛开放');
     statusText: '已终场',
     minuteLabel: 'FT',
     score: { h: 1, a: 0 },
-    events: [{ clock: "61'", type: 'goal', text: 'Goal!', side: 'h' }]
+    events: [{ clock: "61'", type: 'goal', typeText: 'Goal', side: 'h' }]
   };
   const server = createServer(rules, silent, {
     backgroundSync: false,

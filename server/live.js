@@ -168,7 +168,6 @@ export function extractLiveFromSummary(summary, match, league, now = Date.now(),
       clock: ev.clock?.displayValue || '',
       type: kind,
       typeText,
-      text: ev.text || '',
       side: localTeam === match.h ? 'h' : localTeam === match.a ? 'a' : null
     });
   }

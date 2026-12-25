@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
 
-import { EVENT_TONE, eventSummary } from '@core/live-events.js';
+import { EVENT_TONE, eventKey, eventSummary } from '@core/live-events.js';
 
 import { colors, fontSize, radius, spacing, weight } from '@/ui/theme';
 import type { Match } from '@/types';
@@ -40,7 +40,7 @@ export function LiveTimeline({
         list.map((event, index) => {
           const tone = TONE[TONES[event.type] || 'neutral'] || colors.textMuted;
           return (
-            <View key={`${event.clock}-${event.type}-${event.text}-${index}`} style={styles.row}>
+            <View key={`${eventKey(event)}-${index}`} style={styles.row}>
               <Text style={styles.clock}>{event.clock || '--'}</Text>
               <View style={[styles.marker, { backgroundColor: tone }]} />
               <View style={styles.body}>
