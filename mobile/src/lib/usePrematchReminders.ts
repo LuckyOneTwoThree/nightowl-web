@@ -76,9 +76,12 @@ export function usePrematchReminders() {
           openMatch(response as unknown as NotificationResponseLike)
         );
         Notifications.getLastNotificationResponseAsync()
-          .then(response =>
-            openMatch(response as unknown as NotificationResponseLike | null)
-          )
+          .then(response => {
+            openMatch(response as unknown as NotificationResponseLike | null);
+            if (response) {
+              void Notifications.clearLastNotificationResponseAsync().catch(() => {});
+            }
+          })
           .catch(() => {});
       })
       .catch(() => {});

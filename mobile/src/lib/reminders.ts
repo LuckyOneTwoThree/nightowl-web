@@ -340,7 +340,7 @@ async function runReminderSync(prefs: Prefs): Promise<ReminderResult> {
 }
 
 export async function scheduleTestNotification(
-  matchId = 'PL-1-ARS-COV'
+  matchId?: string
 ): Promise<boolean> {
   if (!notificationsAvailable()) return false;
   try {
@@ -348,11 +348,14 @@ export async function scheduleTestNotification(
     await configure(Notifications);
     const granted = await requestNotificationPermission();
     if (!granted) return false;
+    const targetId =
+      matchId ??
+      (getFixtures() as Match[]).find(item => item && !item.tbd && item.st === 'sched')?.id;
     await Notifications.scheduleNotificationAsync({
       content: {
         title: '测试通知 · 夜猫看台',
         body: '10 秒后触发，点击可回到比赛详情',
-        data: { matchId, kind: 'test' },
+        data: targetId ? { matchId: targetId, kind: 'test' } : { kind: 'test' },
       },
       trigger: {
         type: Notifications.SchedulableTriggerInputTypes.TIME_INTERVAL,
@@ -441,11 +444,17 @@ export async function hasScheduledMatchReminder(matchId: string): Promise<boolea
 export async function hasSecondHalfCutInReminder(matchId: string): Promise<boolean> {
   if (!notificationsAvailable()) return false;
   try {
+    const match = (getFixtures() as Match[]).find(item => item.id === matchId);
+    if (!match || match.tbd || match.st !== 'sched') return false;
     const Notifications = await import('expo-notifications');
     const existing = await Notifications.getAllScheduledNotificationsAsync();
     return existing.some(item => {
       const data = item.content.data || {};
-      return data.matchId === matchId && data.kind === 'second-half';
+      return (
+        data.matchId === matchId &&
+        data.kind === 'second-half' &&
+        (!data.kickoff || data.kickoff === match.t)
+      );
     });
   } catch {
     return false;
