@@ -1068,6 +1068,27 @@ console.log('十二、引擎时间 helper 边界');
   ok('mondayOfWall 对非法日期返回空串', E.mondayOfWall('') === '' && E.mondayOfWall('2026-13-40') === '', E.mondayOfWall('2026-13-40'));
   const ws = E.weekStartBJ(NaN);
   ok('weekStartBJ 对非法输入返回空串与 NaN', ws.str === '' && Number.isNaN(ws.ts), JSON.stringify(ws));
+
+  const negBudget = E.knapsackLimited([], -1, E.DEFAULT_WEIGHTS, 5);
+  ok('★ knapsackLimited 负预算不抛错并返回空', Array.isArray(negBudget) && negBudget.length === 0);
+  const negCount = E.knapsackLimited(
+    [{ m: { id: 'K1', t: '2026-11-02T23:00' }, ev: { isFollowed: false }, index: 10 }],
+    4,
+    E.DEFAULT_WEIGHTS,
+    -1
+  );
+  ok('★ knapsackLimited 负 maxCount 不抛错并返回空', Array.isArray(negCount) && negCount.length === 0);
+  const negPlan = E.planWeek(
+    [{ id: 'P1', l: 'PL', r: 1, t: '2026-11-02T23:00', st: 'sched', h: 'AAA', a: 'BBB' }],
+    {},
+    [],
+    [],
+    [],
+    -1,
+    ['PL'],
+    { nowTs: E.ts('2026-11-01T12:00') }
+  );
+  ok('★ planWeek 负预算夹到 0 且不返回负 budget', negPlan.budget === 0 && negPlan.best.length === 0, JSON.stringify({ budget: negPlan.budget, best: negPlan.best.length }));
 }
 
 console.log('');

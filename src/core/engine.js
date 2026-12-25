@@ -341,7 +341,8 @@ export function pickToday(matches, recMap, rivalries, storylines, followed, foll
 
 /** 二维 DP，勿改一维滚动数组（pick 标记会被覆盖，无法回溯） */
 export function knapsack(entries, budgetHours, w = DEFAULT_WEIGHTS, capRatio = 1) {
-  const cap = Math.round(budgetHours * 2);
+  const safeBudget = Number.isFinite(budgetHours) ? Math.max(0, budgetHours) : 0;
+  const cap = Math.round(safeBudget * 2);
   let pool = entries;
   if (capRatio < 1) {
     const maxWt = capRatio * cap;
@@ -412,9 +413,11 @@ export function knapsackLimited(entries, budgetHours, w = DEFAULT_WEIGHTS, maxCo
    * 但只跑一次 DP，不会再出现两段拼接的次优。
    */
   const followedBonusVal = Number(opts.followedBonusVal) || 0;
-  const cap = Math.round(budgetHours * 2);
+  const safeBudget = Number.isFinite(budgetHours) ? Math.max(0, budgetHours) : 0;
+  const cap = Math.round(safeBudget * 2);
   const n = entries.length;
-  const K = Math.min(maxCount, n);
+  const safeMaxCount = Number.isFinite(maxCount) ? Math.max(0, Math.trunc(maxCount)) : 0;
+  const K = Math.min(safeMaxCount, n);
   const NEG = -1e9;
 
   // 按结束时间排序（同结束按开始、再按 id，保证确定性）
@@ -550,7 +553,7 @@ export function planWeek(matches, recMap, rivalries, storylines, followed, budge
   // ⚠️ 不能用 `budget || 4.0`：0 是**合法意图**（"本周一点都不熬"），但它 falsy，
   //    会被静默改成 4.0 —— 结果是滑杆拖到 0 又弹回 4，而偏好里存的其实还是 0，
   //    界面与存储各说各话。只对「非有限数」回落默认值。
-  budget = typeof budget === 'number' && Number.isFinite(budget) ? budget : 4.0;
+  budget = typeof budget === 'number' && Number.isFinite(budget) ? Math.max(0, budget) : 4.0;
 
   const eligible = matches.filter(m => {
     if (m.st !== 'sched' || m.tbd) return false;
