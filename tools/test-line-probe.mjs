@@ -86,6 +86,35 @@ console.log('二、并发探测与缓存');
 }
 
 console.log('');
+console.log('二·五、缓存时钟与并发下限');
+{
+  resetProbeCache();
+  const ff = fakeFetch({
+    'https://live.example.com/cached.m3u8': { status: 200, body: '#EXTM3U\n' }
+  });
+  const fixedNow = 1_800_000_000_000;
+  const first = await probeLines(['https://live.example.com/cached.m3u8'], { fetchFn: ff, now: fixedNow });
+  ok('首次探测写入缓存', first.get('https://live.example.com/cached.m3u8').ok === true);
+  // 传入 now 已过期（超过 TTL）→ 必须重新探测，证明缓存时间用的是传入 now 而非 Date.now()
+  const expired = await probeLines(['https://live.example.com/cached.m3u8'], {
+    fetchFn: async () => { throw new Error('should refetch after ttl'); },
+    now: fixedNow + 61 * 1000
+  });
+  ok('★ 缓存 TTL 以传入 now 为准（过期后重新探测）', expired.get('https://live.example.com/cached.m3u8').ok === null);
+
+  resetProbeCache();
+  const ff2 = fakeFetch({
+    'https://live.example.com/c0.m3u8': { status: 200, body: '#EXTM3U\n' },
+    'https://live.example.com/c1.m3u8': { status: 200, body: '#EXTM3U\n' }
+  });
+  const zero = await probeLines(
+    ['https://live.example.com/c0.m3u8', 'https://live.example.com/c1.m3u8'],
+    { fetchFn: ff2, concurrency: 0, now: fixedNow }
+  );
+  ok('★ concurrency=0 仍处理全部待探测 URL', zero.size === 2 && zero.get('https://live.example.com/c0.m3u8').ok === true && zero.get('https://live.example.com/c1.m3u8').ok === true, `size=${zero.size}`);
+}
+
+console.log('');
 console.log('三、★ HLS 画质解析与 HEAD 码率估算');
 {
   const master = [
