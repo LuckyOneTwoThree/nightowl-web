@@ -10,6 +10,17 @@ export type Match = {
   sc?: string | null;
 };
 
+export type Stakes = {
+  kind: string;
+  label: string;
+  headline: string;
+  driverLabel: string;
+  starFloor?: number;
+  pointsDelta?: number;
+  homePos?: number;
+  awayPos?: number;
+};
+
 export type Ev = {
   star: number;
   base: number;
@@ -20,6 +31,7 @@ export type Ev = {
   storyIds: string[];
   keyNode: boolean;
   rivalry: string | null;
+  stakes: Stakes | null;
   rec: unknown;
   bonuses: string[];
 };

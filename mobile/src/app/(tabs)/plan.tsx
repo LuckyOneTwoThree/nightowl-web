@@ -760,7 +760,7 @@ function PickRow({
     ? kickoffGroup.entries.filter(x => x.m.id !== match.id)
     : [];
   const groupSize = kickoffGroup?.entries.length ?? 0;
-  const stakeLabel = (entry.ev as { stakes?: Array<{ label?: string }> }).stakes?.[0]?.label;
+  const stakeLabel = entry.ev.stakes?.label;
   const reason = entry.ev.isFollowed
     ? stakeLabel
       ? `主队出战 · ${stakeLabel}`

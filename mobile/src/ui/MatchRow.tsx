@@ -52,7 +52,7 @@ export const MatchRow = memo(function MatchRow({
   const { ev, index } = useMemo(
     () =>
       evalOne(match, prefs, now, { excludeIds }) as {
-        ev: Ev & { stakes?: Array<{ label?: string }> };
+        ev: Ev;
         index: number;
       },
     [match, prefs, now, excludeIds]
@@ -97,7 +97,7 @@ export const MatchRow = memo(function MatchRow({
     [hasScore, scoreVisible, match]
   );
   const stakeTag = !isDone && !isTbd && state !== 'pp'
-    ? ev?.rivalry || ev?.stakes?.[0]?.label || null
+    ? ev?.rivalry || ev?.stakes?.label || null
     : null;
   const stateLabel = isTbd
     ? '时间待定'
