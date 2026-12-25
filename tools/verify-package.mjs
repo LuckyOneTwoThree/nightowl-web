@@ -153,6 +153,8 @@ if (STATIC) {
   console.log('三、本地敏感文件不得进入产物');
   ok('server/*.local.json 被 build.files 排除',
     !isIncludedInBuildFiles('server/tv-channels.local.json', buildFiles));
+  ok('server 嵌套目录 *.local.json 同样被 build.files 排除',
+    !isIncludedInBuildFiles('server/nested/tv-channels.local.json', buildFiles));
   ok('server/cache/** 被 build.files 排除',
     !isIncludedInBuildFiles('server/cache/user-data/fixtures.json', buildFiles));
 
@@ -262,10 +264,18 @@ ok('dist chunk（index-*.js / *.css）', hasChunks);
 console.log('');
 console.log('二·二、本地敏感文件（不得进入产物）');
 const serverDir = join(appDir, 'server');
-const localJsonFiles = existsSync(serverDir)
-  ? readdirSync(serverDir).filter(f => f.endsWith('.local.json'))
-  : [];
-ok('产物不含 *.local.json（签名 / 个人标识）', localJsonFiles.length === 0, localJsonFiles.join('、'));
+const findLocalJsonFiles = dir => {
+  const out = [];
+  if (!existsSync(dir)) return out;
+  for (const f of readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, f.name);
+    if (f.isDirectory()) out.push(...findLocalJsonFiles(p));
+    else if (f.isFile() && f.name.endsWith('.local.json')) out.push(p);
+  }
+  return out;
+};
+const localJsonFiles = findLocalJsonFiles(serverDir).map(p => p.replace(`${appDir}/`, ''));
+ok('产物不含 *.local.json（递归检查 server/，含嵌套目录）', localJsonFiles.length === 0, localJsonFiles.join('、'));
 ok('产物不含 server/cache（运行时数据）', !existsSync(join(serverDir, 'cache')));
 // 运行时 bare 依赖：electron-updater 是唯一 prod 依赖，误移 devDeps 时更新会静默失效
 // （main.cjs 加载失败仅 console.warn），相对 import 扫描抓不到这种缺失

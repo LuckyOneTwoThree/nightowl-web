@@ -63,6 +63,8 @@ regexes = [
   '''SecurityKey=\<[^>]*\>''',
   # localStorage 键名常量，不是密钥（generic-api-key 误报，2026-11-17 全历史实测）
   '''nightowl_(?:diary|radar)_v1''',
-  # 公开 CDN / 官方域名，不带签名
-  '''https?://(?:www\.)?(?:miguvideo|qq|youku|iqiyi|bilibili)\.com'''
+  # 官方平台公开页面：仅匹配无查询串或仅含搜索占位符 keyword={q} 的 URL；
+  # 带 SecurityKey/encrypt/userid 等签名或个人参数的 URL 绝不放行。
+  # RE2 不支持负向前瞻，因此用 ^...$ 锚定精确匹配，避免只匹配域名前缀就放行整条签名直链。
+  '''^https?://(?:www\.)?(?:miguvideo|qq|youku|iqiyi|bilibili)\.com(?:/[^\s"'`<>?]*)?(?:\?keyword=\{q\})?$'''
 ]

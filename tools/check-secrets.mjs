@@ -18,18 +18,20 @@
  */
 
 import { readdir, readFile, stat } from 'node:fs/promises';
-import { join, relative, extname } from 'node:path';
+import { join, relative, extname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 
-const ROOT = fileURLToPath(new URL('..', import.meta.url));
+const ROOT = process.env.NIGHTOWL_SECRETS_ROOT
+  ? resolve(process.env.NIGHTOWL_SECRETS_ROOT)
+  : fileURLToPath(new URL('..', import.meta.url));
 const SKIP_DIRS = new Set([
   'node_modules', 'dist', 'release', 'out', '.git', '.workbuddy',
-  'server/cache', '.shots', 'build', 'spike'
+  'server/cache', '.shots'
 ]);
 const TEXT_EXT = new Set([
   '.js', '.mjs', '.cjs', '.jsx', '.ts', '.tsx', '.json', '.md', '.yml', '.yaml',
-  '.html', '.css', '.txt', '.toml', '.example'
+  '.html', '.css', '.txt', '.toml', '.example', '.env', '.local', '.sh', ''
 ]);
 const MAX_BYTES = 2 * 1024 * 1024;
 
@@ -90,11 +92,10 @@ async function walk(dir) {
     } catch {
       continue;
     }
-    // 逐行定位，避免长文件报错时无法定位
+    // 逐行定位，避免长文件报错时无法定位；不再按行长跳过（短行同样可能含签名直链）
     const lines = text.split('\n');
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
-      if (line.length < 40) continue;
       SIGNED_URL.lastIndex = 0;
       if (SIGNED_URL.test(line)) {
         findings.push({ file: r, line: i + 1, kind: '带签名的直播直链（SecurityKey/encrypt）' });
@@ -115,7 +116,14 @@ function git(args) {
 function checkTracked() {
   let tracked = '';
   try {
-    tracked = git(['ls-files', '--', 'server/tv-channels.local.json', 'server/*.local.json', 'server/cache']);
+    tracked = git([
+      'ls-files',
+      '--',
+      'server/tv-channels.local.json',
+      'server/*.local.json',
+      'server/**/*.local.json',
+      'server/cache'
+    ]);
   } catch (err) {
     errors.push(`无法执行 git ls-files：${err.message}`);
     return;
