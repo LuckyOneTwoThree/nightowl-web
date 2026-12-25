@@ -67,13 +67,12 @@ function AppShell() {
   const markWatched = useWatchLaterStore(state => state.markWatched);
   // biome-ignore lint/correctness/useExhaustiveDependencies: rev 是数据修订触发器；body 读模块级 fixtures
   const fixtures = useMemo(() => getFixtures(), [rev]);
-  const digest = useMorningDigest(
-    queueItems,
-    fixtures,
-    now,
-    prefs,
-    !pathname.includes('onboarding')
+  // 自动摘要只在主 Tab/详情类页面弹出；播放器、设置、搜索、球队选择、配对与引导页
+  // 都有自己的模态/全屏语义，不能被摘要盖住。
+  const digestRouteAllowed = !/^\/(onboarding|player|settings|search|team-picker|pair)(\/|$)/.test(
+    pathname || ''
   );
+  const digest = useMorningDigest(queueItems, fixtures, now, prefs, digestRouteAllowed);
   // 「我的」页的「看摘要」发出递增信号，由这里唯一的摘要实例响应。
   // 不把 digest.open 放进依赖（每次渲染 identity 都变），只在信号变化时调用一次。
   const digestOpenSignal = useMorningDigestStore(state => state.openSignal);
@@ -113,10 +112,6 @@ function AppShell() {
           />
           <Stack.Screen
             name="player"
-            options={{ presentation: 'fullScreenModal', animation: 'fade' }}
-          />
-          <Stack.Screen
-            name="debug/player"
             options={{ presentation: 'fullScreenModal', animation: 'fade' }}
           />
         </Stack>
