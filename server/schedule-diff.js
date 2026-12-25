@@ -64,13 +64,28 @@ export function diffFixtures(before, after, opts = {}) {
       if (next.st === 'done') continue;
     }
 
-    // 2) 开球时间变化或待定敲定（tbd → false 即使开球恰好等于原占位时刻也算正式公布）
+    // 2) 开球时间变化或待定状态切换（tbd → false 即使开球恰好等于原占位时刻也算正式公布）
     const prevTs = ts(prev.t);
     const nextTs = ts(next.t);
     const wasTbd = !!prev.tbd;
     const nowConfirmed = wasTbd && !next.tbd;
+    const becameTbd = !wasTbd && !!next.tbd;
     const timeMoved =
       Number.isFinite(prevTs) && Number.isFinite(nextTs) && Math.abs(nextTs - prevTs) >= threshold;
+    if (becameTbd) {
+      changes.push({
+        id: next.id,
+        league: next.l,
+        h: next.h,
+        a: next.a,
+        kind: 'time',
+        from: prev.t,
+        to: next.t,
+        // 已公布时间重新变为待定：用户按旧时间安排睡眠会落空，必须提醒
+        toTbd: true
+      });
+      continue;
+    }
     if (timeMoved || (nowConfirmed && Number.isFinite(nextTs))) {
       changes.push({
         id: next.id,

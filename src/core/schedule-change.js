@@ -12,6 +12,7 @@ export function describeChange(change) {
   if (!change) return '有变动';
   if (change.kind === 'time') {
     if (change.fromTbd) return `开球时间已确定：${hm(change.to)}`;
+    if (change.toTbd) return `开球时间待定（原 ${hm(change.from)}）`;
     return `${hm(change.from)} → ${hm(change.to)}`;
   }
   if (change.kind === 'postponed') return '已延期';

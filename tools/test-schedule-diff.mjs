@@ -74,6 +74,18 @@ console.log('一、时间变化');
   const d = diffFixtures(before, after);
   ok('★ tbd 敲定且正式时间恰好等于原占位时刻时仍报 fromTbd', d.length === 1 && d[0].kind === 'time' && d[0].fromTbd === true, JSON.stringify(d));
 }
+{
+  const before = [base('A', { tbd: false, t: '2026-11-02T00:30' })];
+  const after = [base('A', { tbd: true, t: '2026-11-02T00:30' })];
+  const d = diffFixtures(before, after);
+  ok('★ tbd false → true（时间重新待定）也报告', d.length === 1 && d[0].kind === 'time' && d[0].toTbd === true, JSON.stringify(d));
+}
+{
+  const before = [base('A', { tbd: false, t: '2026-11-02T00:30' })];
+  const after = [base('A', { tbd: true, t: '2026-11-09T03:00' })];
+  const d = diffFixtures(before, after);
+  ok('tbd 变待定且时间同时变化仍只报一条 toTbd', d.length === 1 && d[0].toTbd === true, JSON.stringify(d));
+}
 
 console.log('');
 console.log('二、状态变化');
@@ -108,6 +120,8 @@ console.log('三、文案');
     describeChange({ kind: 'time', from: '2026-11-02T00:30', to: '2026-11-02T04:15' }));
   ok('待定转确定用「已确定」而不是箭头',
     describeChange({ kind: 'time', fromTbd: true, to: '2026-11-02T23:00' }).includes('已确定'));
+  ok('确定转待定文案明确提示待定',
+    describeChange({ kind: 'time', toTbd: true, from: '2026-11-02T00:30' }).includes('待定'));
   ok('延期 / 恢复文案', describeChange({ kind: 'postponed' }) === '已延期' && describeChange({ kind: 'resumed' }) === '恢复赛程');
 }
 {
