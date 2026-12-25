@@ -166,9 +166,16 @@ export function toggleQueue(items, match, now = Date.now()) {
   };
 }
 
+/** 队列展示 DTO：去掉明文比分，只保留展示所需的脱敏字段 */
+function sanitizeQueueMatch(match) {
+  if (!match) return null;
+  const { sc, ...safe } = match;
+  return safe;
+}
+
 /**
  * 队列展示：匹配本地 fixtures；默认只列待看，管理视图可用 includeWatched 把已看也列出来。
- * 不返回比分。
+ * 不返回比分（match 为脱敏副本，去掉 sc；需要比分的揭晓视图自行按 id 查完整 fixtures）。
  */
 export function queueWithMatches(items, fixtures, now = Date.now(), options = {}) {
   const source = options.includeWatched
@@ -185,7 +192,7 @@ export function queueWithMatches(items, fixtures, now = Date.now(), options = {}
           : item.night;
     return {
       item: liveNight !== item.night ? { ...item, night: liveNight } : item,
-      match
+      match: sanitizeQueueMatch(match)
     };
   });
 }

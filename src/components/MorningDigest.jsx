@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { leagueName, teamName } from '../data/index.js';
+import { getFixtures, leagueName, teamName } from '../data/index.js';
 import { hm } from '../core/format.js';
 import { completedWatchHint } from '../core/reveal.js';
 import { summarizeDrama } from '../core/drama.js';
@@ -131,8 +131,12 @@ export default function MorningDigest({
             <div className="space-y-2">
               {items.map(({ item, match }) => {
                 const shown = !!match && !!revealed?.has(match.id);
-                const hasScore = !!match?.sc && match.st === 'done';
-                const watchHint = !shown && hasScore ? completedWatchHint(match, item?.ev || null) : null;
+                // 队列 DTO 已脱敏去掉 sc；揭晓视图按 id 回查完整 fixtures 取比分。
+                const fullMatch = match
+                  ? getFixtures().find(m => m.id === match.id) || match
+                  : null;
+                const hasScore = !!fullMatch?.sc && fullMatch.st === 'done';
+                const watchHint = !shown && hasScore ? completedWatchHint(fullMatch, item?.ev || null) : null;
                 const localDrama = !shown && match?.st === 'done' ? dramaById[match.id] || summarizeDrama(match, null) : null;
                 return (
                   <article
@@ -168,9 +172,9 @@ export default function MorningDigest({
                             className={`font-num text-sm font-bold tabular-nums ${
                               shown ? 'text-text-primary' : 'text-text-faint'
                             }`}
-                            aria-label={shown ? `比分 ${hasScore ? match.sc : '待录'}` : '比分已隐藏'}
+                            aria-label={shown ? `比分 ${hasScore ? fullMatch.sc : '待录'}` : '比分已隐藏'}
                           >
-                            {shown ? (hasScore ? match.sc : '待录') : '•• - ••'}
+                            {shown ? (hasScore ? fullMatch.sc : '待录') : '•• - ••'}
                           </span>
                         )}
                         {match && !shown && (

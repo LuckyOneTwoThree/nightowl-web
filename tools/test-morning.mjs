@@ -46,6 +46,12 @@ const watched = markQueueWatched(q2, match.id, morning);
 ok('已看项不进入摘要', getMorningDigest(watched, [match, older], morning, wake).items.length === 0);
 const empty = getMorningDigest([], [match], morning, wake);
 ok('空队列不生成摘要', empty.canShow === false && empty.items.length === 0);
+const doneMatch = { ...match, st: 'done', sc: '3-1' };
+const qDone = addToQueue([], doneMatch, morning).queue;
+const digestDone = getMorningDigest(qDone, [doneMatch], morning, wake);
+ok('★ 摘要队列 DTO 不携带明文比分',
+  digestDone.items.length === 1 && !('sc' in digestDone.items[0].match),
+  JSON.stringify(digestDone.items[0]?.match));
 
 console.log('');
 console.log('三、周末作息起床时间');

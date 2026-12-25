@@ -30,7 +30,7 @@ function ok(name, cond, detail = '') {
 }
 
 const now = Date.parse('2026-10-30T12:00:00+08:00');
-const match = { id: 'PL-8-ARS-MCI', t: '2026-10-31T03:00', h: 'ARS', a: 'MCI', l: 'PL' };
+const match = { id: 'PL-8-ARS-MCI', t: '2026-10-31T03:00', h: 'ARS', a: 'MCI', l: 'PL', r: 8, st: 'done', sc: '2-1' };
 const other = { id: 'PD-8-RMA-FCB', t: '2026-10-31T03:00', h: 'RMA', a: 'FCB', l: 'PD' };
 
 console.log('补看队列测试');
@@ -90,7 +90,11 @@ ok('标记已看', watched[0].status === 'watched');
 ok('待看列表不再包含已看', pendingQueue(watched, now).length === 0);
 const joined = queueWithMatches([fresh], [{ ...match, id: fresh.id }, other], now);
 ok('队列匹配本地比赛', joined.length === 1 && joined[0].match.id === fresh.id);
-ok('队列展示不带比分', joined.every(entry => !('sc' in entry.match)));
+ok('★ 队列展示不带比分（fixture 含 sc 也不下发）',
+  joined.every(entry => !('sc' in entry.match)),
+  JSON.stringify(joined.map(entry => entry.match)));
+ok('队列展示保留脱敏字段',
+  joined.every(entry => entry.match.id && entry.match.h && entry.match.a && entry.match.l && entry.match.t && entry.match.st === 'done'));
 const watchedFixtures = [{ ...match, id: fresh.id }, other];
 ok('默认展示不包含已看', queueWithMatches(watched, watchedFixtures, now).length === 0);
 const joinedWatched = queueWithMatches(watched, watchedFixtures, now, { includeWatched: true });

@@ -125,7 +125,11 @@ export function MorningDigestSheet({
             ) : (
               items.map(({ item, match }) => {
                 const shown = !!match && !!revealedIds[match.id];
-                const hasScore = !!match?.sc && match.st === 'done';
+                // 队列 DTO 已脱敏去掉 sc；揭晓视图按 id 回查完整 fixtures 取比分。
+                const fullMatch = match
+                  ? (getFixtures() as Match[]).find(m => m.id === match.id) || match
+                  : null;
+                const hasScore = !!fullMatch?.sc && fullMatch.st === 'done';
                 const ev = match
                   ? (evalOne(match, prefs, now, { excludeIds: spoilerExcludedIds }) as { ev: unknown }).ev
                   : null;
@@ -135,7 +139,7 @@ export function MorningDigestSheet({
                         level: string;
                         label: string;
                         shortLabel: string;
-                      } | null)(match, ev)
+                      } | null)(fullMatch, ev)
                     : null;
                 const localDrama =
                   !shown && match?.st === 'done'
@@ -176,7 +180,7 @@ export function MorningDigestSheet({
                       </View>
                       {match ? (
                         <Text style={[styles.score, !shown && styles.scoreHidden]}>
-                          {shown ? (hasScore ? match.sc : '待录') : '•• - ••'}
+                          {shown ? (hasScore ? fullMatch.sc : '待录') : '•• - ••'}
                         </Text>
                       ) : null}
                     </Pressable>
