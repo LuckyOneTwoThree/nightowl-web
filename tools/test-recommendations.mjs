@@ -13,7 +13,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
-import { getFixtures, rivalries, storylines, REC_MAP, leagueName } from '../src/data/index.js';
+import { fixturesMeta, getFixtures, rivalries, storylines, REC_MAP, leagueName } from '../src/data/index.js';
 import { narrativeOf, LEVEL } from '../src/core/narrative.js';
 import { computeMatchStakes } from '../src/core/stakes.js';
 import * as E from '../src/core/engine.js';
@@ -176,18 +176,31 @@ console.log('四、与 A3 同批验收：生成条目必须真的产出 L1（且
     .filter(Number.isFinite)
     .sort((a, b) => a - b);
   const lastKick = genKicks[genKicks.length - 1] || 0;
-  const daysAhead = (lastKick - Date.now()) / 86400000;
-  ok('★ L1 池未过期（最晚一条仍在 7 周内）', daysAhead > 0 && daysAhead <= 49,
-    `最晚一条还有 ${daysAhead.toFixed(1)} 天（跑 npm run build:recs 可续期）`);
-  const within3w = genKicks.filter(t => t > Date.now() && t < Date.now() + 21 * 86400000).length;
-  ok('★ 未来 3 周至少有一条 L1', within3w > 0,
-    `未来 3 周 ${within3w} 条（0 条说明池子快断了，跑 npm run build:recs）`);
+  // 确定性检查：以推荐池自身的生成日期为快照时间，不随真实时钟漂移
+  const genDates = gen.map(r => r.genAt).filter(d => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
+  const snapshotTs = genDates.length
+    ? E.ts(`${genDates[genDates.length - 1]}T23:59`)
+    : (Number.isFinite(Date.parse(fixturesMeta?.rev || '')) ? Date.parse(fixturesMeta.rev) : Date.now());
+  const daysAhead = (lastKick - snapshotTs) / 86400000;
+  ok('★ L1 池相对生成快照未过期（最晚一条仍在 7 周内）', daysAhead > 0 && daysAhead <= 49,
+    `相对快照 ${daysAhead.toFixed(1)} 天（跑 npm run build:recs 可续期）`);
+  const within3w = genKicks.filter(t => t > snapshotTs && t < snapshotTs + 21 * 86400000).length;
+  ok('★ 生成快照后 3 周内至少有一条 L1', within3w > 0,
+    `快照后 3 周 ${within3w} 条（0 条说明池子快断了，跑 npm run build:recs）`);
+
+  // 供给保鲜守卫：相对真实时钟检查，失败信息明确指向 build:recs
+  const now = Date.now();
+  const daysAheadNow = (lastKick - now) / 86400000;
+  ok('★ L1 池相对当前时间仍有效（过期请运行 npm run build:recs）', daysAheadNow > 0,
+    `最晚一条已过期 ${(-daysAheadNow).toFixed(1)} 天：请运行 npm run build:recs 续期`);
+  const within3wNow = genKicks.filter(t => t > now && t < now + 21 * 86400000).length;
+  ok('★ 当前时间起未来 3 周至少有一条 L1（不足请运行 npm run build:recs）', within3wNow > 0,
+    `未来 3 周 ${within3wNow} 条：请运行 npm run build:recs 续期`);
 
   // 供给不再断粮：未来可行动场次里至少有一条 L1
-  const now = Date.now();
   const actionable = fixtures.filter(m => m.st === 'sched' && !m.tbd && E.ts(m.t) > now);
   const futureL1 = actionable.filter(m => REC_MAP[m.id]);
-  ok('★ 未来可行动场次存在 L1 条目（此前为 0）', futureL1.length > 0, `${futureL1.length} 场`);
+  ok('★ 未来可行动场次存在 L1 条目（此前为 0）', futureL1.length > 0, `${futureL1.length} 场（不足请运行 npm run build:recs 续期）`);
   console.log(`     （未来可行动 ${actionable.length} 场 · 其中 L1 ${futureL1.length} 场）`);
 }
 
