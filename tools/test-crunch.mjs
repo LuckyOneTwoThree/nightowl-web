@@ -31,6 +31,26 @@ check('detectCrunchPeriods flags >=2 matches in 10d window with S3/S4 or star>=2
   assert.equal(alerts[0].highlightedIds.includes('c-far'), false);
 });
 
+check('detectCrunchPeriods does not alert on two S0 matches for a followed team', () => {
+  const fixtures = [
+    { id: 's0-1', l: 'PL', h: 'ARS', a: 'BOU', t: '2026-11-16T20:00', st: 'sched', tbd: false },
+    { id: 's0-2', l: 'PL', h: 'ARS', a: 'EVE', t: '2026-11-18T20:00', st: 'sched', tbd: false }
+  ];
+  const { alerts } = detectCrunchPeriods(['ARS'], fixtures, nowTs);
+  assert.equal(alerts.length, 0);
+});
+
+check('detectCrunchPeriods alerts when a followed team has two matches including a UCL tie', () => {
+  const fixtures = [
+    { id: 'ucl-1', l: 'UCL', h: 'ARS', a: 'POR', t: '2026-11-17T20:00', st: 'sched', tbd: false },
+    { id: 'pl-1', l: 'PL', h: 'ARS', a: 'BOU', t: '2026-11-19T20:00', st: 'sched', tbd: false }
+  ];
+  const { alerts } = detectCrunchPeriods(['ARS'], fixtures, nowTs);
+  assert.equal(alerts.length, 1);
+  assert.equal(alerts[0].teamId, 'ARS');
+  assert.equal(alerts[0].matchCount, 2);
+});
+
 check('buildPlanIcs outputs RFC 5545 calendar with tier and stop-loss and zero spoilers', () => {
   const picks = [
     { m: { id: 'p1', l: 'PL', r: 15, h: 'ARS', a: 'MCI', t: '2026-11-16T04:00', st: 'sched', sc: [2, 1] } },

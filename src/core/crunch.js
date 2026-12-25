@@ -7,7 +7,7 @@
  *   - 同时诚实统计被排除在算法外的 tbd 待定场次数量（tbdSkipped），绝不拿占位时间充数。
  */
 
-import { evaluate, tierOf, ts } from './engine.js';
+import { evaluate, isBigSixClash, tierOf, ts } from './engine.js';
 import { REC_MAP, rivalries, storylines } from '../data/index.js';
 
 export const CRUNCH_LOOKAHEAD_DAYS = 14;
@@ -91,7 +91,7 @@ export function detectCrunchPeriods(followedTeams = [], fixtures = [], nowTs = D
       let nightCount = 0;
       let maxTierNum = 0;
       let maxTier = 'S0';
-      let hasStar = false;
+      let hasBigMatch = false;
 
       for (const item of slice) {
         const tier = tierOf(item.match);
@@ -100,11 +100,21 @@ export function detectCrunchPeriods(followedTeams = [], fixtures = [], nowTs = D
           maxTierNum = tier.tier;
           maxTier = tier.label;
         }
-        const ev = evaluate(item.match, recMap, rivList, storyList, teams, followedLeagues);
-        if ((ev?.star || 0) >= 2) hasStar = true;
+        // 关注球队本身不算「强敌」：followed 传空，避免任意两场 S0 都触发预警
+        const ev = evaluate(item.match, recMap, rivList, storyList, [], followedLeagues);
+        if (
+          ev?.rivalry ||
+          isBigSixClash(item.match) ||
+          item.match.l === 'UCL' ||
+          ev?.stakes ||
+          ev?.keyNode ||
+          (ev?.star || 0) >= 2
+        ) {
+          hasBigMatch = true;
+        }
       }
 
-      const qualifies = nightCount >= 1 || hasStar;
+      const qualifies = nightCount >= 1 || hasBigMatch;
       if (!qualifies) continue;
 
       if (
