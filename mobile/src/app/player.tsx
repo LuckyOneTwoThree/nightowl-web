@@ -19,6 +19,7 @@ import { useVideoPlayer, VideoView } from 'expo-video';
 import { ChevronLeft, ListVideo, MoonStar, RefreshCw, VolumeX } from 'lucide-react-native';
 
 import { autoSwitchDecision } from '@core/line-switch.js';
+import { MATCH_DURATION_MS, ts } from '@core/engine.js';
 import { teamName } from '@data/index.js';
 
 import { usePlayerStore } from '@/state/player';
@@ -39,9 +40,6 @@ export default function PlayerScreen() {
   const router = useRouter();
   const session = usePlayerStore(state => state.session);
   const setActive = usePlayerStore(state => state.setActive);
-  const clear = usePlayerStore(state => state.clear);
-
-  useEffect(() => () => clear(), [clear]);
 
   if (!session) {
     return <EmptyPlayer onBack={() => router.back()} message="没有可播放的线路" />;
@@ -67,7 +65,9 @@ export default function PlayerScreen() {
   );
 }
 
-const SLEEP_PRESETS = [0, 15, 30, 45, 60] as const;
+const SLEEP_PRESETS = [0, 30, 60, 'end'] as const;
+type SleepPreset = (typeof SLEEP_PRESETS)[number];
+const SLEEP_END_BUFFER_MS = 5 * 60 * 1000;
 
 function PlayerView({
   match,
@@ -91,7 +91,7 @@ function PlayerView({
   // 否则用户在全屏面板里根本看不到提醒，额度却被永久用掉了。
   const stopLoss = useStopLossPrompt(match, prefs, now, true, panelOpen);
   const [notice, setNotice] = useState<string | null>(null);
-  const [sleepMin, setSleepMin] = useState<number>(0);
+  const [sleepPreset, setSleepPreset] = useState<SleepPreset>(0);
   const [sleepDeadline, setSleepDeadline] = useState<number | null>(null);
   const [sleepTick, setSleepTick] = useState<number>(() => Date.now());
   const [hudVisible, setHudVisible] = useState(true);
@@ -100,6 +100,9 @@ function PlayerView({
   const attemptsRef = useRef(0);
   const mutedRef = useRef(true);
   const firstSourceRef = useRef(true);
+  const replaceSeqRef = useRef(0);
+  const replaceChainRef = useRef<Promise<void>>(Promise.resolve());
+  const lastGoodIdRef = useRef(active.id);
   const stateRef = useRef({ lines, activeId: active.id });
   stateRef.current = { lines, activeId: active.id };
 
@@ -171,10 +174,16 @@ function PlayerView({
   useEffect(() => {
     if (firstSourceRef.current) {
       firstSourceRef.current = false;
+      lastGoodIdRef.current = active.id;
       return undefined;
     }
     let alive = true;
-    void (async () => {
+    const seq = ++replaceSeqRef.current;
+    const run = async () => {
+      // 串行化换源：快速连续切线时旧请求先排队，轮到自己时若已被新选择取代就直接放弃，
+      // 避免旧请求后完成把原生播放源覆盖回旧线路。
+      await replaceChainRef.current.catch(() => {});
+      if (!alive || seq !== replaceSeqRef.current) return;
       try {
         // 原生控制面板静音不经过 React state：换线前先采纳播放器真实静音态，
         // 否则 mutedRef 停在旧值，replaceAsync 后会把用户静音强制恢复成外放
@@ -187,18 +196,25 @@ function PlayerView({
           headers: { 'User-Agent': USER_AGENT },
           contentType: active.kind === 'm3u8' ? 'hls' : undefined,
         });
-        if (!alive) return;
+        if (!alive || seq !== replaceSeqRef.current) return;
+        lastGoodIdRef.current = active.id;
         // 自动换线不能把夜间静音重置为外放。
         player.muted = mutedRef.current;
         player.play();
       } catch {
-        // 换源失败交由 statusChange('error') 或用户手动切线处理
+        if (!alive || seq !== replaceSeqRef.current) return;
+        setNotice('换线失败，请选择其他线路');
+        setPanelOpen(true);
+        const prev = lastGoodIdRef.current;
+        if (prev && prev !== active.id) onSelect(prev);
       }
-    })();
+    };
+    const pending = run();
+    replaceChainRef.current = pending;
     return () => {
       alive = false;
     };
-  }, [player, active.url, active.kind]);
+  }, [player, active.url, active.kind, active.id, onSelect]);
 
   useEffect(() => {
     ScreenOrientation.lockAsync(ScreenOrientation.OrientationLock.LANDSCAPE).catch(() => {});
@@ -247,7 +263,7 @@ function PlayerView({
       setSleepTick(current);
       if (current >= sleepDeadline) {
         setSleepDeadline(null);
-        setSleepMin(0);
+        setSleepPreset(0);
         try {
           player.pause();
         } catch {}
@@ -259,17 +275,39 @@ function PlayerView({
   }, [sleepDeadline, player]);
 
   const cycleSleepTimer = () => {
-    const idx = SLEEP_PRESETS.indexOf(sleepMin as (typeof SLEEP_PRESETS)[number]);
-    const nextMin = SLEEP_PRESETS[(idx + 1) % SLEEP_PRESETS.length];
-    setSleepMin(nextMin);
-    if (nextMin > 0) {
-      const deadline = Date.now() + nextMin * 60_000;
-      setSleepTick(Date.now());
-      setSleepDeadline(deadline);
-      setNotice(`已设睡眠定时：${nextMin} 分钟后自动暂停`);
-    } else {
+    const idx = SLEEP_PRESETS.indexOf(sleepPreset);
+    let nextPreset: SleepPreset = 0;
+    let deadline: number | null = null;
+    for (let step = 1; step <= SLEEP_PRESETS.length; step++) {
+      const candidate = SLEEP_PRESETS[(idx + step) % SLEEP_PRESETS.length];
+      let candidateDeadline: number | null = null;
+      if (candidate === 'end') {
+        const kick = ts(match.t);
+        if (Number.isFinite(kick)) {
+          const end = kick + MATCH_DURATION_MS + SLEEP_END_BUFFER_MS;
+          if (end > Date.now()) candidateDeadline = end;
+        }
+      } else if (candidate > 0) {
+        candidateDeadline = Date.now() + candidate * 60_000;
+      }
+      if (candidate === 0 || candidateDeadline != null) {
+        nextPreset = candidate;
+        deadline = candidateDeadline;
+        break;
+      }
+    }
+    setSleepPreset(nextPreset);
+    if (nextPreset === 0) {
       setSleepDeadline(null);
       setNotice('已关闭睡眠定时');
+    } else {
+      setSleepTick(Date.now());
+      setSleepDeadline(deadline);
+      setNotice(
+        nextPreset === 'end'
+          ? '已设睡眠定时：本场完赛后 5 分钟自动暂停'
+          : `已设睡眠定时：${nextPreset} 分钟后自动暂停`
+      );
     }
     setHudVisible(true);
   };
