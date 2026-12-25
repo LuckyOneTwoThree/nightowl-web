@@ -712,9 +712,6 @@ export function createServer(rules = loadRules(), log = console, deps = {}) {
             onlyMatchIds: matchId ? [matchId] : null,
             log
           });
-          // 单场重查只记这一场：别的待录场次这次根本没查，不能一起标成「已检查」。
-          recordPendingChecks(checkedPendingIds(fixtures, result, { matchId }));
-
           let written = null;
           let nextFixtures = null;
           if (apply && result.patches.size > 0) {
@@ -726,7 +723,12 @@ export function createServer(rules = loadRules(), log = console, deps = {}) {
             } else {
               const saved = saveFixturesImpl(next) || { ok: false, reason: '写盘结果缺失' };
               written = { ...saved, changed };
-              if (saved.ok === true) recordChanges(fixtures, next, '手动同步', { runId: ++syncRunSeq });
+              if (saved.ok === true) {
+                recordChanges(fixtures, next, '手动同步', { runId: ++syncRunSeq });
+                // 单场重查只记这一场：别的待录场次这次根本没查，不能一起标成「已检查」。
+                // 仅 apply=true 且写盘成功时记录；dry-run 不写盘，也不写 score-checks.json。
+                recordPendingChecks(checkedPendingIds(fixtures, result, { matchId }));
+              }
               // 只有真正写盘成功才把新数据回传前端。
               // 否则前端会拿未落盘的比分替换内存数据 —— 界面显示已更新，重启后却回滚。
               if (saved.ok === true) nextFixtures = next;

@@ -9,7 +9,7 @@
  * 运行：node tools/test-scores.mjs
  */
 
-import { readFileSync, writeFileSync, mkdtempSync, rmSync, readdirSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdtempSync, rmSync, readdirSync, mkdirSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
@@ -1358,6 +1358,82 @@ console.log('二十六、★ 延期（pp）场次纳入同步目标并允许改�
 
   const r3 = planPatches([moved], [{ ...localPp, st: 'done', sc: '2-1' }]);
   ok('已完赛（有比分）仍不接受 35 天外改写', r3.patches.size === 0, JSON.stringify([...r3.patches]));
+}
+
+/* ================================================================== */
+console.log('');
+console.log('二十七、★ /api/scores/sync dry-run 不写 score-checks.json（P1-10）');
+{
+  const tmpDir = mkdtempSync(resolve(tmpdir(), 'nightowl-checks-'));
+  const prevEnv = process.env.NIGHTOWL_USER_DATA;
+  process.env.NIGHTOWL_USER_DATA = tmpDir;
+  const rules = loadRules();
+  const silent = { log: () => {}, warn: () => {}, error: () => {} };
+  const sample = [{ id: 'PL-99-CHK', l: 'PL', r: 99, t: '2026-10-01T03:00', st: 'sched', h: 'ARS', a: 'MCI', tbd: false }];
+  const patch = new Map([['PL-99-CHK', { st: 'done', sc: '2-1' }]]);
+  const makeServer = saveOk =>
+    createServer(rules, silent, {
+      backgroundSync: false,
+      loadFixtures: async () => sample,
+      syncScores: async () => ({
+        patches: patch,
+        errors: [],
+        stats: { done: 1 },
+        bySource: { espn: { ok: 1 } },
+        attempted: true,
+        truncated: false,
+        conflicts: [],
+        incompleteScore: [],
+        unmatched: []
+      }),
+      saveFixtures: () =>
+        saveOk ? { ok: true, path: resolve(tmpDir, 'fixtures.json'), bytes: 1 } : { ok: false, reason: '磁盘只读' }
+    });
+  const listen = srv =>
+    new Promise((res, rej) => {
+      srv.listen(0, '127.0.0.1', () => res(srv.address().port));
+      srv.on('error', rej);
+    });
+  const postSync = (port, body) =>
+    fetch(`http://127.0.0.1:${port}/api/scores/sync`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+  const checksPath = resolve(tmpDir, 'score-checks.json');
+  try {
+    let srv = makeServer(true);
+    let port = await listen(srv);
+    let r = await postSync(port, { apply: false });
+    let j = await r.json();
+    ok('dry-run 返回 200 且 dryRun=true', r.status === 200 && j.dryRun === true);
+    ok('★ dry-run 不写 score-checks.json', !existsSync(checksPath), readdirSync(tmpDir).join(','));
+    await new Promise(res => srv.close(res));
+
+    srv = makeServer(false);
+    port = await listen(srv);
+    r = await postSync(port, { apply: true });
+    j = await r.json();
+    ok('apply 写盘失败：written.ok=false', j.summary?.written?.ok === false);
+    ok('★ 写盘失败不记录 score-checks.json', !existsSync(checksPath));
+    await new Promise(res => srv.close(res));
+
+    srv = makeServer(true);
+    port = await listen(srv);
+    r = await postSync(port, { apply: true });
+    j = await r.json();
+    ok('apply 写盘成功：applied=true', j.summary?.applied === true);
+    ok('★ apply 写盘成功后才记录 score-checks.json', existsSync(checksPath));
+    if (existsSync(checksPath)) {
+      const checks = JSON.parse(readFileSync(checksPath, 'utf8'));
+      ok('记录的是本轮待录场次', typeof checks['PL-99-CHK'] === 'number', JSON.stringify(checks));
+    }
+    await new Promise(res => srv.close(res));
+  } finally {
+    if (prevEnv === undefined) delete process.env.NIGHTOWL_USER_DATA;
+    else process.env.NIGHTOWL_USER_DATA = prevEnv;
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
 }
 
 console.log('');
