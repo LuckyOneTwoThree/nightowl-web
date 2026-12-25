@@ -904,12 +904,15 @@ export function createServer(rules = loadRules(), log = console, deps = {}) {
 
       /* ---------------- M6: 局域网一扫同步 / 被窝接力（隔离微服务器管理） ---------------- */
       if (pathname === '/api/pair/status' && req.method === 'GET') {
-        if (rejectForeignOrigin(req, res)) return;
+        if (rejectForeignOrigin(req, res, { blockCrossSiteFetch: true })) return;
+        // 轮询状态只回必要字段：pin/token 与内含 token 的 pairUri 已在 /api/pair/start 下发，
+        // 不再随每次轮询重复暴露；merged 仅在手机端确实同步过时返回。
+        const { pin: _pin, token: _token, pairUri: _pairUri, ...status } = lanPairMgr.getStatus();
         sendJSON(res, 200, {
           ok: true,
-          ...lanPairMgr.getStatus(),
+          ...status,
           latestMergedAt: latestPairMergedAt,
-          merged: latestPairMerged
+          merged: latestPairMergedAt ? latestPairMerged : null
         });
         return;
       }

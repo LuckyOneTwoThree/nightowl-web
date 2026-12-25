@@ -6,6 +6,8 @@ import {
   sanitizeHandoffLines,
   MAX_PIN_ONLY_REQUESTS_PER_IP
 } from '../server/lan-pair.js';
+import { createServer } from '../server/index.js';
+import { loadRules } from '../server/proxy.js';
 import { buildSyncBundle } from '../src/core/sync-bundle.js';
 import { generateQrMatrix } from '../src/lib/qr-svg.js';
 
@@ -227,6 +229,48 @@ await check('PIN-only 路径按来源 IP 限流，token 路径不受影响', asy
   const withToken = await fetch(`${base}/pair/info?token=${s.token}`);
   assert.equal(withToken.status, 200);
   await mgr.stopSession();
+});
+
+await check('/api/pair/status 拦截跨站请求且不重复下发 pin/token/pairUri', async () => {
+  const rules = loadRules();
+  const silent = { log: () => {}, warn: () => {}, error: () => {} };
+  const server = createServer(rules, silent, { backgroundSync: false });
+  const port = await new Promise((res, rej) => {
+    server.listen(0, '127.0.0.1', () => res(server.address().port));
+    server.on('error', rej);
+  });
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    const startRes = await fetch(`${base}/api/pair/start`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ mode: 'sync', displayHost: '127.0.0.1', bundle: {} })
+    });
+    const startJson = await startRes.json();
+    assert.equal(startRes.status, 200);
+    assert.equal(startJson.ok, true);
+    assert.ok(startJson.pin && startJson.token && startJson.pairUri);
+
+    const cross = await fetch(`${base}/api/pair/status`, {
+      headers: { 'Sec-Fetch-Site': 'cross-site' }
+    });
+    assert.equal(cross.status, 403);
+
+    const statusRes = await fetch(`${base}/api/pair/status`);
+    const statusJson = await statusRes.json();
+    assert.equal(statusRes.status, 200);
+    assert.equal(statusJson.ok, true);
+    assert.equal(statusJson.active, true);
+    assert.equal(statusJson.port, startJson.port);
+    assert.equal(statusJson.pin, undefined);
+    assert.equal(statusJson.token, undefined);
+    assert.equal(statusJson.pairUri, undefined);
+    assert.equal(statusJson.merged, null);
+
+    await fetch(`${base}/api/pair/stop`, { method: 'POST' });
+  } finally {
+    await new Promise(r => server.close(r));
+  }
 });
 
 await check('sanitizeHandoffLines 拒绝非 http(s) 协议与私网/回环直连地址', async () => {
