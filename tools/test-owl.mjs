@@ -1057,6 +1057,20 @@ console.log('十二、周计划交互微调（固定 / 换掉 / 禁看夜）');
 }
 
 console.log('');
+console.log('十二、引擎时间 helper 边界');
+
+{
+  ok('★ matchState 把 nowTs=0 当作有效时间而非缺省', E.matchState({ t: '1970-01-01T08:01', st: 'sched' }, 0) === 'sched', E.matchState({ t: '1970-01-01T08:01', st: 'sched' }, 0));
+  ok('dateOf 对 null/非法输入不抛错', E.dateOf(null) === '' && E.dateOf('bad') === '', E.dateOf(null));
+  ok('owlDay 对 null/非法输入返回空串', E.owlDay(null) === '' && E.owlDay('bad') === '', E.owlDay('bad'));
+  ok('nightOf 对 NaN 返回空串', E.nightOf(NaN) === '' && E.nightOf(undefined) === '', E.nightOf(NaN));
+  ok('bjDateStr 对 NaN 返回空串', E.bjDateStr(NaN) === '', E.bjDateStr(NaN));
+  ok('mondayOfWall 对非法日期返回空串', E.mondayOfWall('') === '' && E.mondayOfWall('2026-13-40') === '', E.mondayOfWall('2026-13-40'));
+  const ws = E.weekStartBJ(NaN);
+  ok('weekStartBJ 对非法输入返回空串与 NaN', ws.str === '' && Number.isNaN(ws.ts), JSON.stringify(ws));
+}
+
+console.log('');
 console.log('────────────────────────────────────────────────────');
 console.log(`通过 ${pass} 项，失败 ${fail} 项`);
 if (fail > 0) {

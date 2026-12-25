@@ -43,11 +43,15 @@ export function parseMin(t) {
   return Number.isFinite(hh) && Number.isFinite(mm) ? hh * 60 + mm : NaN;
 }
 
-export function dateOf(t) { return t.split('T')[0]; }
+export function dateOf(t) {
+  const matched = String(t ?? '').match(/^(\d{4}-\d{2}-\d{2})(?:T|$)/);
+  return matched ? matched[1] : '';
+}
 
 /** 夜猫口径「展示日」：北京时间 00:00–06:00 的场次归属前一晚 */
 export function owlDay(t) {
-  const f = String(t || '').split('T');
+  if (!Number.isFinite(ts(t))) return '';
+  const f = String(t).split('T');
   const hm = (f[1] || '00:00').split(':');
   let day = f[0];
   if (Number(hm[0]) < 6) {
@@ -61,6 +65,7 @@ export function owlDay(t) {
 /** 夜猫口径「今日」：设备时区无关 */
 export function nightOf(now) {
   const t = (now instanceof Date) ? now.getTime() : Number(now);
+  if (!Number.isFinite(t)) return '';
   let bj = new Date(t + 8 * 3600000);
   if (bj.getUTCHours() < 6) bj = new Date(bj.getTime() - 86400000);
   return bj.getUTCFullYear() + '-' + pad2(bj.getUTCMonth() + 1) + '-' + pad2(bj.getUTCDate());
@@ -104,7 +109,7 @@ export function matchState(m, nowTs) {
   if (!m) return 'sched';
   if (isFinished(m)) return 'finished';
   if (m.st === 'pp') return 'pp';
-  const now = nowTs || Date.now();
+  const now = nowTs instanceof Date ? nowTs.getTime() : (Number.isFinite(nowTs) ? nowTs : Date.now());
   const kickTs = ts(m.t);
   if (isNaN(kickTs)) return m.st || 'sched';
   if (now < kickTs) return 'sched';
@@ -115,20 +120,36 @@ export function matchState(m, nowTs) {
 // ---------- 北京时区日历工具 ----------
 
 export function bjDateStr(t) {
-  const b = new Date(t + 8 * 3600000);
+  const n = t instanceof Date ? t.getTime() : Number(t);
+  if (!Number.isFinite(n)) return '';
+  const b = new Date(n + 8 * 3600000);
   return b.getUTCFullYear() + '-' + pad2(b.getUTCMonth() + 1) + '-' + pad2(b.getUTCDate());
 }
 
 export function mondayOfWall(ds) {
-  const f = String(ds || '').split('-');
-  const wall = Date.UTC(Number(f[0]), Number(f[1]) - 1, Number(f[2]));
-  const wd = new Date(wall).getUTCDay();
+  const matched = String(ds ?? '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!matched) return '';
+  const y = Number(matched[1]);
+  const m = Number(matched[2]);
+  const d = Number(matched[3]);
+  const wall = Date.UTC(y, m - 1, d);
+  const check = new Date(wall);
+  if (
+    !Number.isFinite(wall) ||
+    check.getUTCFullYear() !== y ||
+    check.getUTCMonth() !== m - 1 ||
+    check.getUTCDate() !== d
+  ) {
+    return '';
+  }
+  const wd = check.getUTCDay();
   const mon = new Date(wall - ((wd + 6) % 7) * 86400000);
   return mon.getUTCFullYear() + '-' + pad2(mon.getUTCMonth() + 1) + '-' + pad2(mon.getUTCDate());
 }
 
 export function weekStartBJ(nowTs) {
   const str = mondayOfWall(bjDateStr(nowTs));
+  if (!str) return { str: '', ts: NaN };
   const f = str.split('-');
   return { str, ts: Date.UTC(Number(f[0]), Number(f[1]) - 1, Number(f[2])) - 8 * 3600000 };
 }
