@@ -32,7 +32,7 @@ function iconFor(item) {
  * 键盘优先：↑↓ 选择、Enter 执行、Esc 关闭；点击遮罩关闭。
  * 背景已由 App 的 inert 隔离，焦点从输入框开始。
  */
-export default function CommandPalette({ items = [], onClose, onRun }) {
+export default function CommandPalette({ items = [], onClose, onRun, returnFocusEl = null }) {
   const [query, setQuery] = useState('');
   const [activeIndex, setActiveIndex] = useState(0);
   const inputRef = useRef(null);
@@ -43,7 +43,7 @@ export default function CommandPalette({ items = [], onClose, onRun }) {
   const results = useMemo(() => searchPalette(items, query, 12), [items, query]);
 
   // 面板整体挂载即代表打开：进场聚焦搜索框，卸载时把焦点还回触发它的按钮。
-  useDialogFocus(true, inputRef);
+  useDialogFocus(true, inputRef, returnFocusEl);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: query 是「变化即重置高亮」的触发器，body 不读它；删掉会让高亮停在旧位置
   useEffect(() => {

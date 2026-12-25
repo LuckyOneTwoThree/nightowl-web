@@ -1229,14 +1229,14 @@ export default function App() {
     if (
       !prefs.sleepEnabled || !morningDigestAuto.canShow || morningDigestOpen ||
       morningDismissed.night === morningDigestAuto.night ||
-      settingsOpen || onboardingOpen || splashOpen || updateModalOpen || standingsState || seasonReportOpen || lanPairOpen || paletteOpen
+      settingsOpen || onboardingOpen || splashOpen || updateModalOpen || standingsState || seasonReportOpen || lanPairOpen || paletteOpen || teamsModalOpen
     ) {
       return;
     }
     setMorningDigestOpen(true);
   }, [
     prefs.sleepEnabled, morningDigestAuto, morningDigestOpen, morningDismissed,
-    settingsOpen, onboardingOpen, splashOpen, updateModalOpen, standingsState, seasonReportOpen, lanPairOpen, paletteOpen
+    settingsOpen, onboardingOpen, splashOpen, updateModalOpen, standingsState, seasonReportOpen, lanPairOpen, paletteOpen, teamsModalOpen
   ]);
   const closeMorningDigest = useCallback(() => {
     const night = morningDigestAll.night || morningDigestNight(clockTs);
@@ -1402,12 +1402,12 @@ export default function App() {
         closePalette();
         return;
       }
-      if (settingsOpen || onboardingOpen || updateModalOpen || splashOpen || standingsState || seasonReportOpen || lanPairOpen) return;
+      if (settingsOpen || onboardingOpen || updateModalOpen || splashOpen || standingsState || seasonReportOpen || lanPairOpen || teamsModalOpen || morningDigestOpen) return;
       openPalette();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [paletteOpen, settingsOpen, onboardingOpen, updateModalOpen, splashOpen, standingsState, seasonReportOpen, lanPairOpen, openPalette, closePalette]);
+  }, [paletteOpen, settingsOpen, onboardingOpen, updateModalOpen, splashOpen, standingsState, seasonReportOpen, lanPairOpen, teamsModalOpen, morningDigestOpen, openPalette, closePalette]);
 
   const runPaletteItem = useCallback(item => {
     const action = item?.action;
@@ -1774,6 +1774,7 @@ export default function App() {
             items={paletteItems}
             onClose={closePalette}
             onRun={runPaletteItem}
+            returnFocusEl={triggerElFor('palette')}
           />
         </div>
       )}
@@ -1923,7 +1924,7 @@ export default function App() {
       )}
 
       {/* 发现新版本时的轻量主动浮动提醒（避免用户不知道有更新） */}
-      {updateAvailable && !toastDismissed && !updateModalOpen && !settingsOpen && !onboardingOpen && !splashOpen && !standingsState && !seasonReportOpen && !lanPairOpen && !teamsModalOpen && (
+      {updateAvailable && !toastDismissed && !updateModalOpen && !settingsOpen && !onboardingOpen && !splashOpen && !standingsState && !seasonReportOpen && !lanPairOpen && !teamsModalOpen && !paletteOpen && !morningDigestOpen && (
         <aside
           aria-label="版本更新提醒"
           className="fixed bottom-5 right-5 z-modal flex max-w-sm items-center gap-3 rounded-xl border border-accent/40 bg-surface-card/95 p-3.5 shadow-pop backdrop-blur-xl transition-all duration-300"
