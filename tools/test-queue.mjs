@@ -137,9 +137,22 @@ ok('TBD 公布正式开球时间后自动校准所属夜猫日',
   joinedAfterAnnounce[0].item.night);
 
 console.log('');
-console.log('五、已看时间');
+console.log('五、截断顺序与非法 night');
 
 {
+  const many = Array.from({ length: 12 }, (_, i) => ({
+    id: `Q-${i}`,
+    night: '2026-10-30',
+    addedAt: now - (12 - i) * 1000,
+    status: 'pending'
+  }));
+  // 输入顺序故意打乱：最旧的放最前
+  const shuffled = [many[0], many[1], ...many.slice(2).reverse()];
+  const trimmed = normalizeQueue(shuffled, now);
+  ok('★ 超过上限时按 addedAt 保留最新 10 条', trimmed.length === 10 && !trimmed.some(x => x.id === 'Q-0' || x.id === 'Q-1'), trimmed.map(x => x.id).join(','));
+  ok('★ 非法 night 归一为空串', normalizeQueue([{ id: 'BAD-N', night: 'NaN-NaN-NaN', addedAt: now, status: 'pending' }], now)[0].night === '');
+  const badTimeMatch = { id: 'BAD-T', t: 'not-a-time', h: 'A', a: 'B', l: 'PL' };
+  ok('★ 非法开球时间加入队列时 night 为空串', addToQueue([], badTimeMatch, now).queue[0].night === '');
   const watchedAt = markQueueWatched([{ id: 'W1', night: '2026-10-30', addedAt: now, status: 'pending' }], 'W1', now);
   ok('标记已看时记录 watchedAt', watchedAt[0].watchedAt === now);
 }

@@ -38,7 +38,7 @@ export function normalizeQueue(items, now = Date.now()) {
     seen.add(item.id);
     out.push({
       id: item.id,
-      night: typeof item.night === 'string' ? item.night : '',
+      night: typeof item.night === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(item.night) ? item.night : '',
       addedAt,
       status: item.status,
       watchedAt:
@@ -46,9 +46,8 @@ export function normalizeQueue(items, now = Date.now()) {
           ? clampTimestamp(item.watchedAt, now, null)
           : null
     });
-    if (out.length >= WATCH_LATER_LIMIT) break;
   }
-  return out;
+  return out.sort((a, b) => b.addedAt - a.addedAt).slice(0, WATCH_LATER_LIMIT);
 }
 
 /** 加入队列；重复加入幂等，满 10 条返回 full，不静默丢弃旧条目 */
