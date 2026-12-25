@@ -15,7 +15,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 import { planPatches, applyPatches, validateFixtures, ALLOWED_ST, activeSyncTargets, uclWeeklyTargets, seasonMonths, staleTbdMatches, autoBackfillDays } from '../server/scores.js';
-import { createServer, checkedPendingIds, pendingMatchIds } from '../server/index.js';
+import { createServer, checkedPendingIds, pendingMatchIds, readJsonBody } from '../server/index.js';
 import { mergeEvents, fetchAllEvents } from '../server/sources/index.js';
 import { parseRound } from '../server/sources/openfootball.js';
 import { loadRules } from '../server/proxy.js';
@@ -1500,6 +1500,75 @@ console.log('二十九、★ check-log 临时文件名并发安全（P2-5）');
     if (prevEnv === undefined) delete process.env.NIGHTOWL_USER_DATA;
     else process.env.NIGHTOWL_USER_DATA = prevEnv;
     rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+/* ================================================================== */
+console.log('');
+console.log('三十、★ readJsonBody 超限/超时先返回明确状态码（P2-5）');
+{
+  const { EventEmitter } = await import('node:events');
+  const makeReq = () => {
+    const req = new EventEmitter();
+    req.pause = () => {
+      req.paused = true;
+    };
+    req.destroy = () => {
+      req.destroyed = true;
+    };
+    return req;
+  };
+
+  const req1 = makeReq();
+  const p1 = readJsonBody(req1, 10, 1000);
+  req1.emit('data', Buffer.from('x'.repeat(20)));
+  let err1 = null;
+  try {
+    await p1;
+  } catch (e) {
+    err1 = e;
+  }
+  ok('★ 超限返回 413 且不提前销毁连接',
+    err1?.status === 413 && req1.destroyed !== true && req1.paused === true,
+    `${err1?.status} destroyed=${req1.destroyed} paused=${req1.paused}`);
+
+  const req2 = makeReq();
+  const p2 = readJsonBody(req2, 100, 30);
+  const keepAlive = setTimeout(() => {}, 200);
+  let err2 = null;
+  try {
+    await p2;
+  } catch (e) {
+    err2 = e;
+  } finally {
+    clearTimeout(keepAlive);
+  }
+  ok('★ 超时返回 408 且不提前销毁连接',
+    err2?.status === 408 && req2.destroyed !== true && req2.paused === true,
+    `${err2?.status} destroyed=${req2.destroyed} paused=${req2.paused}`);
+
+  const rules = loadRules();
+  const silent = { log: () => {}, warn: () => {}, error: () => {} };
+  const server = createServer(rules, silent, {
+    backgroundSync: false,
+    loadFixtures: async () => fixtures
+  });
+  const port = await new Promise((res, rej) => {
+    server.listen(0, '127.0.0.1', () => res(server.address().port));
+    server.on('error', rej);
+  });
+  try {
+    const r = await fetch(`http://127.0.0.1:${port}/api/scores/sync`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pad: 'x'.repeat(9000) })
+    });
+    const j = await r.json().catch(() => ({}));
+    ok('★ 超限请求收到 413 JSON（非连接重置）',
+      r.status === 413 && /超出限制/.test(j.error || ''),
+      `${r.status} ${JSON.stringify(j)}`);
+  } finally {
+    await new Promise(r => server.close(r));
   }
 }
 

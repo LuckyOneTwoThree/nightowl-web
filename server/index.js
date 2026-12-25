@@ -215,7 +215,7 @@ async function serveStatic(pathname, res) {
  * ⚠️ 限长必须按**字节**而不是字符串长度：多字节字符（中文 3 字节、emoji 4 字节）
  *    在 JS 字符串里只占 1-2 个码元，按 .length 限长实际允许的体积是上限的 2-3 倍。
  */
-function readJsonBody(req, limit = 8192, timeoutMs = 10000) {
+export function readJsonBody(req, limit = 8192, timeoutMs = 10000) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let total = 0;
@@ -228,10 +228,10 @@ function readJsonBody(req, limit = 8192, timeoutMs = 10000) {
       else resolve(val);
     };
     const timer = setTimeout(() => {
-      finish(new Error('读取请求体超时'));
       try {
-        req.destroy();
+        req.pause?.();
       } catch {}
+      finish(Object.assign(new Error('读取请求体超时'), { status: 408 }));
     }, timeoutMs);
     if (typeof timer.unref === 'function') timer.unref();
 
@@ -239,10 +239,10 @@ function readJsonBody(req, limit = 8192, timeoutMs = 10000) {
       if (settled) return;
       total += Buffer.byteLength(c);
       if (total > limit) {
-        finish(new Error('请求体超出限制'));
         try {
-          req.destroy();
+          req.pause?.();
         } catch {}
+        finish(Object.assign(new Error('请求体超出限制'), { status: 413 }));
         return;
       }
       chunks.push(c);
@@ -258,6 +258,24 @@ function readJsonBody(req, limit = 8192, timeoutMs = 10000) {
     req.on('error', err => finish(err));
     req.on('aborted', () => finish(new Error('请求已中断')));
   });
+}
+
+/**
+ * 请求体错误响应：先完整写回 JSON（413/408/400），响应结束后再销毁连接。
+ * 此前先 req.destroy() 再返回错误，客户端常收到 ECONNRESET 而非可读的 JSON 错误。
+ */
+function sendBodyError(res, req, err, { prefix = '解析请求体失败', extra = {} } = {}) {
+  const status = Number.isInteger(err?.status) ? err.status : 400;
+  if (res.headersSent) return;
+  if (status === 413 || status === 408) {
+    res.setHeader('Connection', 'close');
+    res.once('finish', () => {
+      try {
+        req.destroy();
+      } catch {}
+    });
+  }
+  sendJSON(res, status, { error: `${prefix}：${err?.message || err}`, ...extra });
 }
 
 export function createServer(rules = loadRules(), log = console, deps = {}) {
@@ -426,7 +444,7 @@ export function createServer(rules = loadRules(), log = console, deps = {}) {
             )} 小时后自动回收`
           });
         } catch (err) {
-          sendJSON(res, 400, { error: `解析请求体失败：${err.message}` });
+          sendBodyError(res, req, err);
         }
         return;
       }
@@ -447,7 +465,7 @@ export function createServer(rules = loadRules(), log = console, deps = {}) {
             sendJSON(res, 200, { ok: true, pruned, sessionCount: proxy.sessionAllowed.size });
           }
         } catch (err) {
-          sendJSON(res, 400, { error: `解析请求体失败：${err.message}` });
+          sendBodyError(res, req, err);
         }
         return;
       }
@@ -694,7 +712,7 @@ export function createServer(rules = loadRules(), log = console, deps = {}) {
             body = await readJsonBody(req);
           } catch (err) {
             // 非法/超长请求体是客户端问题，不能静默降级成 dry-run 后回 200。
-            sendJSON(res, 400, { error: `解析请求体失败：${err.message}` });
+            sendBodyError(res, req, err);
             return;
           }
           // apply=true 时写回用户数据目录；否则只预览（保持旧行为）
@@ -805,7 +823,7 @@ export function createServer(rules = loadRules(), log = console, deps = {}) {
         try {
           body = await readJsonBody(req, 8192);
         } catch (err) {
-          sendJSON(res, 400, { ok: false, error: `请求体无效：${err?.message || err}`, lines: [] });
+          sendBodyError(res, req, err, { prefix: '请求体无效', extra: { ok: false, lines: [] } });
           return;
         }
         const matchId = typeof body.matchId === 'string' ? body.matchId : '';
@@ -930,7 +948,7 @@ export function createServer(rules = loadRules(), log = console, deps = {}) {
         try {
           body = await readJsonBody(req, PAIR_MAX_BODY_BYTES);
         } catch (err) {
-          sendJSON(res, 400, { ok: false, error: String(err?.message || err) });
+          sendBodyError(res, req, err, { extra: { ok: false } });
           return;
         }
         try {

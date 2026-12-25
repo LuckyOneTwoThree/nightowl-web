@@ -159,10 +159,10 @@ function readJsonBody(req, maxBytes = PAIR_MAX_BODY_BYTES, timeoutMs = PAIR_BODY
       else resolve(val);
     };
     const timer = setTimeout(() => {
-      finish(Object.assign(new Error('Request body timeout'), { status: 408 }));
       try {
-        req.destroy();
+        req.pause?.();
       } catch {}
+      finish(Object.assign(new Error('Request body timeout'), { status: 408 }));
     }, timeoutMs);
     if (typeof timer.unref === 'function') timer.unref();
 
@@ -170,10 +170,10 @@ function readJsonBody(req, maxBytes = PAIR_MAX_BODY_BYTES, timeoutMs = PAIR_BODY
       if (settled) return;
       total += chunk.length;
       if (total > maxBytes) {
-        finish(Object.assign(new Error('Payload too large'), { status: 413 }));
         try {
-          req.destroy();
+          req.pause?.();
         } catch {}
+        finish(Object.assign(new Error('Payload too large'), { status: 413 }));
         return;
       }
       chunks.push(chunk);
@@ -430,7 +430,16 @@ export function createLanPairManager() {
             });
             sendJson(res, 200, { ok: true, merged });
           } catch (err) {
-            sendJson(res, err?.status || 400, {
+            const status = err?.status || 400;
+            if (status === 413 || status === 408) {
+              res.setHeader('Connection', 'close');
+              res.once('finish', () => {
+                try {
+                  req.destroy();
+                } catch {}
+              });
+            }
+            sendJson(res, status, {
               ok: false,
               error: String(err?.message || '同步数据包无效')
             });
