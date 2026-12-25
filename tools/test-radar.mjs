@@ -105,6 +105,24 @@ check('evaluateRadarSuspense verdicts & strict anti-spoiler DTO sanitization', (
   assert.equal(worthTop00.minuteLabel, "58'");
 });
 
+check('evaluateRadarSuspense treats a two-goal lead as low suspense (not WORTH_WAKING)', () => {
+  const m = { id: 'r2', t: '2026-11-15T04:00', st: 'live' };
+  for (const score of [
+    { h: 2, a: 0 },
+    { h: 0, a: 2 },
+    { h: 3, a: 1 }
+  ]) {
+    const out = evaluateRadarSuspense(m, { state: 'live', minuteLabel: "60'", score, events: [] }, {});
+    assert.equal(out.verdict, RADAR_VERDICT.GARBAGE_TIME, JSON.stringify(score));
+  }
+  const derbyTwoGoal = evaluateRadarSuspense(
+    m,
+    { state: 'live', minuteLabel: "60'", score: { h: 2, a: 0 }, events: [] },
+    { isDerby: true }
+  );
+  assert.equal(derbyTwoGoal.verdict, RADAR_VERDICT.GARBAGE_TIME);
+});
+
 check('radar time window check matches [55, 70] minutes after kickoff', () => {
   const m = { id: 'rw', t: '2026-11-15T04:00', st: 'sched' };
   assert.equal(isRadarWindowActive(m, ts('2026-11-15T04:54')), false);

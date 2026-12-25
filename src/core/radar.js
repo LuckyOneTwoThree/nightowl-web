@@ -136,13 +136,12 @@ export function evaluateRadarSuspense(match, liveSnapshot, context = {}) {
   const hasRedOrPen = Boolean(context.hasRedOrPen) || hasKeyIncident(liveSnapshot.events);
   const isTopClash = Boolean(context.isDerby || context.isFollowed || Number(context.star) >= 2);
 
-  let verdict = RADAR_VERDICT.WORTH_WAKING;
-  if (diff >= 3) {
+  // 默认低档：只有命中高悬念条件（分差 ≤1 且有进球/红点/焦点战）才值得唤醒
+  let verdict = RADAR_VERDICT.DULL_DRAW;
+  if (diff >= 2) {
     verdict = RADAR_VERDICT.GARBAGE_TIME;
   } else if (diff <= 1 && (totalGoals >= 1 || hasRedOrPen || isTopClash)) {
     verdict = RADAR_VERDICT.WORTH_WAKING;
-  } else if (totalGoals === 0 && !hasRedOrPen && !isTopClash) {
-    verdict = RADAR_VERDICT.DULL_DRAW;
   }
 
   return {
