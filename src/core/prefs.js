@@ -14,6 +14,8 @@
  */
 
 /** 首启默认：只关注英超。刻意不设为"全部 6 个"，否则 +8 加成恒为 0 */
+import { SLEEP_MIN_HOURS_BOUNDS } from './sleep.js';
+
 export const DEFAULT_FOLLOWED_LEAGUES = ['PL'];
 
 export const DEFAULT_BUDGET_HOURS = 4.0;
@@ -21,8 +23,8 @@ export const DEFAULT_BUDGET_HOURS = 4.0;
 export const PREF_BOUNDS = Object.freeze({
   weeklyBudgetMin: 0,
   weeklyBudgetMax: 8,
-  sleepMinHoursMin: 4,
-  sleepMinHoursMax: 10
+  sleepMinHoursMin: SLEEP_MIN_HOURS_BOUNDS.min,
+  sleepMinHoursMax: SLEEP_MIN_HOURS_BOUNDS.max
 });
 
 const TIME_HHMM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;

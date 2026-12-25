@@ -17,6 +17,7 @@ import {
   stopLossAt
 } from '../src/core/sleep.js';
 import { sleepTier, ts } from '../src/core/engine.js';
+import { SLEEP_MIN_HOURS_BOUNDS } from '../src/core/sleep.js';
 
 let pass = 0;
 let fail = 0;
@@ -51,6 +52,12 @@ ok('提供了非法起床时间时档案无效',
   normalizeSleepProfile({ wakeTime: '25:00' }).valid === false);
 ok('提供了非法最低睡眠时档案无效',
   normalizeSleepProfile({ minSleep: 20 }).valid === false);
+ok('★ 最低睡眠共享边界 4–10：边界内有效、边界外无效',
+  SLEEP_MIN_HOURS_BOUNDS.min === 4 && SLEEP_MIN_HOURS_BOUNDS.max === 10 &&
+    normalizeSleepProfile({ minSleep: 4 }).valid === true &&
+    normalizeSleepProfile({ minSleep: 10 }).valid === true &&
+    normalizeSleepProfile({ minSleep: 3.5 }).valid === false &&
+    normalizeSleepProfile({ minSleep: 10.5 }).valid === false);
 ok('isSleepProfileReady 要求已启用且有效',
   isSleepProfileReady(profile) === true &&
     isSleepProfileReady({ ...profile, enabled: false }) === false &&

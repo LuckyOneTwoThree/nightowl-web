@@ -16,6 +16,8 @@ const HOUR_MS = 3600000;
 const DAY_MS = 86400000;
 const BJ_OFFSET_MS = 8 * HOUR_MS;
 
+export const SLEEP_MIN_HOURS_BOUNDS = Object.freeze({ min: 4, max: 10 });
+
 export const SLEEP_DEFAULTS = Object.freeze({
   enabled: false,
   wakeTime: '07:30',
@@ -66,7 +68,7 @@ export function parseClockTime(value) {
 function normalizeMinSleep(value) {
   const n = Number(value);
   if (!Number.isFinite(n)) return null;
-  if (n < 0 || n > 12) return null;
+  if (n < SLEEP_MIN_HOURS_BOUNDS.min || n > SLEEP_MIN_HOURS_BOUNDS.max) return null;
   return Math.round(n * 10) / 10;
 }
 

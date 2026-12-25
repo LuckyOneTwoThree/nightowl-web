@@ -69,8 +69,8 @@ console.log('一、夜坐标与睡眠底线');
   ok('缺失字段回落到默认 07:30 / 7h', sleepFloorOf({})?.clock === '00:30');
   ok('非法起床时间 → null（不编造底线）', sleepFloorOf({ enabled: true, wakeTime: '99:99' }) === null);
 
-  // 05:00 起床要睡 12h，等于 17:00 就得上床 —— 落在 18:00 之前，坐标要绕过一日
-  const early = sleepFloorOf({ enabled: true, wakeTime: '05:00', minSleep: 12 });
+  // 03:00 起床要睡 10h，等于 17:00 就得上床 —— 落在 18:00 之前，坐标要绕过一日
+  const early = sleepFloorOf({ enabled: true, wakeTime: '03:00', minSleep: 10 });
   ok('17:00 的底线坐标是 1380（次日视角）', early?.nightMin === 1380, String(early?.nightMin));
   ok('17:00 的底线钟点是 17:00', early?.clock === '17:00', early?.clock);
 }
@@ -198,7 +198,7 @@ console.log('三、域的撑开（不裁剪）');
 
   // 底线晚于 08:00 时（睡得少、起得晚），域要向右让出位置，不能把线画在框外
   const evening = [{ id: 'e2', t: '2026-11-02T20:00', h: 'A', a: 'B', l: 'PL', st: 'sched' }];
-  const lateFloor = weekRiskBands({ days, matches: evening }, { enabled: true, wakeTime: '09:00', minSleep: 1 });
+  const lateFloor = weekRiskBands({ days, matches: evening }, { enabled: true, wakeTime: '12:00', minSleep: 4 });
   ok('晚底线把域向右撑开', lateFloor.domain.endMin === 900, String(lateFloor.domain.endMin));
   ok('底线 08:00 落在域内', lateFloor.floor.nightMin === 840, String(lateFloor.floor.nightMin));
 
