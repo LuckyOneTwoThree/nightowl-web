@@ -15,7 +15,9 @@ import { guardedFetch } from '../shared/core/net-guard.js';
 
 // 带签名的央视/咪咕保底源不入移动端：它们含会话/IP 信息且必然过期，
 // 移动端用官方平台入口兜底。
-export const TV_SPORTS_CHANNELS = [];
+export function getTvSportsChannels() {
+  return [];
+}
 
 function loadTeamDictionary() {
   const map = new Map();
@@ -337,9 +339,10 @@ export async function probeChannels(force = false) {
     return channelProbe.results;
   }
 
+  const channels = getTvSportsChannels();
   const results = new Map();
   await Promise.all(
-    TV_SPORTS_CHANNELS.map(async ch => {
+    channels.map(async ch => {
       let ok = false;
       try {
         const ac = new AbortController();
@@ -358,7 +361,7 @@ export async function probeChannels(force = false) {
   channelProbe.time = now;
   channelProbe.results = results;
 
-  const dead = TV_SPORTS_CHANNELS.filter(c => results.get(c.id) === false).map(c => c.tag);
+  const dead = channels.filter(c => results.get(c.id) === false).map(c => c.tag);
   if (dead.length) {
     console.warn(
       `[scraper] 保底频道已失效（签名过期），请更新 server/tv-channels.local.json：${dead.join('、')}`
@@ -462,7 +465,7 @@ export async function getLiveSourcesForMatch({ matchId, h, a, date, t, force = f
   // 追加常驻保底源（CCTV5 / CCTV5+ / 咪咕）：探测失效的直接剔除，不给死线路
   const probe = await probeChannels(force);
   const tvDown = [];
-  for (const tv of TV_SPORTS_CHANNELS) {
+  for (const tv of getTvSportsChannels()) {
     if (probe.get(tv.id) === false) {
       tvDown.push(tv.tag);
       continue;

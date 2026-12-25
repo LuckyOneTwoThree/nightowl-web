@@ -8,9 +8,9 @@
  * 4. 融合央视 CCTV-5 / CCTV-5+ / 咪咕4K 广电与 OTT 体育直播源作为高可用保底。
  */
 
-import { readFileSync } from "node:fs";
+import { readFileSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { dirname, resolve } from "node:path";
+import { dirname, resolve, sep } from "node:path";
 import { assertPublicDestination } from "./proxy.js";
 import { guardedFetch } from "../src/core/net-guard.js";
 
@@ -87,9 +87,21 @@ export function parseM3uPlaylist(text, { filterSports = true } = {}) {
   return out;
 }
 
-function loadTvChannels() {
+/** 把 m3uFiles 中的相对路径限制在仓库根目录内，拒绝 ../ 越界与绝对路径逃逸 */
+export function resolveM3uPath(filePath, root = ROOT) {
+  if (typeof filePath !== "string" || !filePath.trim()) return null;
+  const base = resolve(root);
+  const abs = resolve(base, filePath.trim());
+  if (abs !== base && !abs.startsWith(base + sep)) return null;
+  return abs;
+}
+
+export function loadTvChannelsFrom(
+  configPath = resolve(ROOT, "server/tv-channels.local.json"),
+  root = ROOT
+) {
   try {
-    const raw = readFileSync(resolve(ROOT, "server/tv-channels.local.json"), "utf8");
+    const raw = readFileSync(configPath, "utf8");
     const parsed = JSON.parse(raw);
     const list = Array.isArray(parsed) ? parsed : parsed.channels;
     const result = Array.isArray(list) ? list.filter(c => c && c.id && c.url) : [];
@@ -97,9 +109,9 @@ function loadTvChannels() {
     const m3uFiles = !Array.isArray(parsed) && Array.isArray(parsed.m3uFiles) ? parsed.m3uFiles : [];
     const seen = new Set(result.map(c => c.url));
     for (const filePath of m3uFiles) {
-      if (typeof filePath !== 'string' || !filePath.trim()) continue;
+      const abs = resolveM3uPath(filePath, root);
+      if (!abs) continue;
       try {
-        const abs = resolve(ROOT, filePath.trim());
         const m3uText = readFileSync(abs, "utf8");
         for (const ch of parseM3uPlaylist(m3uText, { filterSports: true })) {
           if (!seen.has(ch.url)) {
@@ -118,7 +130,49 @@ function loadTvChannels() {
   }
 }
 
-export const TV_SPORTS_CHANNELS = loadTvChannels();
+function tvChannelsSignature(configPath, root) {
+  try {
+    const st = statSync(configPath);
+    const parsed = JSON.parse(readFileSync(configPath, "utf8"));
+    const m3uFiles = !Array.isArray(parsed) && Array.isArray(parsed.m3uFiles) ? parsed.m3uFiles : [];
+    const mtimes = m3uFiles.map(f => {
+      const abs = resolveM3uPath(f, root);
+      if (!abs) return "invalid";
+      try {
+        return `${abs}:${statSync(abs).mtimeMs}`;
+      } catch {
+        return `${abs}:missing`;
+      }
+    });
+    return `${st.mtimeMs}|${mtimes.join(",")}`;
+  } catch {
+    return "missing";
+  }
+}
+
+/** 按配置文件与 M3U 文件的 mtime 缓存/重载保底频道，更新本地文件无需重启服务 */
+export function createTvChannelsLoader(
+  configPath = resolve(ROOT, "server/tv-channels.local.json"),
+  root = ROOT
+) {
+  let cache = { signature: null, channels: [] };
+  return () => {
+    const signature = tvChannelsSignature(configPath, root);
+    if (signature !== cache.signature) {
+      cache = {
+        signature,
+        channels: signature === "missing" ? [] : loadTvChannelsFrom(configPath, root)
+      };
+    }
+    return cache.channels;
+  };
+}
+
+const loadTvSportsChannels = createTvChannelsLoader();
+
+export function getTvSportsChannels() {
+  return loadTvSportsChannels();
+}
 
 /**
  * 加载球队字典
@@ -428,9 +482,10 @@ export async function probeChannels(force = false) {
     return channelProbe.results;
   }
 
+  const channels = getTvSportsChannels();
   const results = new Map();
   await Promise.all(
-    TV_SPORTS_CHANNELS.map(async ch => {
+    channels.map(async ch => {
       let ok = false;
       const ac = new AbortController();
       const timer = setTimeout(() => ac.abort(), 6000);
@@ -456,7 +511,7 @@ export async function probeChannels(force = false) {
   channelProbe.time = now;
   channelProbe.results = results;
 
-  const dead = TV_SPORTS_CHANNELS.filter(c => results.get(c.id) === false).map(c => c.tag);
+  const dead = channels.filter(c => results.get(c.id) === false).map(c => c.tag);
   if (dead.length) {
     console.warn(
       `[scraper] 保底频道已失效（签名过期），请更新 server/tv-channels.local.json：${dead.join('、')}`
@@ -560,7 +615,7 @@ export async function getLiveSourcesForMatch({ matchId, h, a, date, t }) {
   // 追加常驻保底源（CCTV5 / CCTV5+ / 咪咕）：探测失效的直接剔除，不给死线路
   const probe = await probeChannels();
   const tvDown = [];
-  for (const tv of TV_SPORTS_CHANNELS) {
+  for (const tv of getTvSportsChannels()) {
     if (probe.get(tv.id) === false) {
       tvDown.push(tv.tag);
       continue;

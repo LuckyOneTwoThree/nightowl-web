@@ -14,7 +14,7 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
-import { fetchSchedule, probeChannels, TV_SPORTS_CHANNELS, findRoomFor, getLiveSourcesForMatch } from '../server/scraper.js';
+import { fetchSchedule, probeChannels, getTvSportsChannels, findRoomFor, getLiveSourcesForMatch } from '../server/scraper.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, '..');
@@ -105,16 +105,17 @@ console.log('三、失败语义（抓取失败须与「今天没这场」区分�
 console.log('');
 console.log('四、保底源健康探测（签名 URL 会过期，失效须可见）');
 const probe = await probeChannels(true);
-for (const ch of TV_SPORTS_CHANNELS) {
+const tvChannels = getTvSportsChannels();
+for (const ch of tvChannels) {
   const alive = probe.get(ch.id);
   console.log(`     ${alive ? '可用' : '失效'}  ${ch.tag}`);
 }
-const deadCount = TV_SPORTS_CHANNELS.filter(c => probe.get(c.id) === false).length;
+const deadCount = tvChannels.filter(c => probe.get(c.id) === false).length;
 if (deadCount > 0) {
   console.log(`     ⚠️  ${deadCount} 条保底频道已失效：签名过期，请更新 server/tv-channels.local.json`);
   console.log('         （模板见 server/tv-channels.example.json；该文件不入库）');
 }
-ok('探测结果与源数量一致', probe.size === TV_SPORTS_CHANNELS.length);
+ok('探测结果与源数量一致', probe.size === tvChannels.length);
 
 console.log('────────────────────────────────────────────────────');
 console.log(`通过 ${pass} 项，失败 ${fail} 项`);

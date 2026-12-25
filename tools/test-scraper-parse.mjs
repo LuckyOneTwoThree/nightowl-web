@@ -11,7 +11,19 @@
  * 运行：node tools/test-scraper-parse.mjs
  */
 
-import { parseScheduleHtml, parseM3uPlaylist, fetchSchedule, fetchGameSources, getLiveSourcesForMatch } from '../server/scraper.js';
+import { mkdtempSync, mkdirSync, writeFileSync, rmSync, utimesSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import {
+  parseScheduleHtml,
+  parseM3uPlaylist,
+  fetchSchedule,
+  fetchGameSources,
+  getLiveSourcesForMatch,
+  resolveM3uPath,
+  loadTvChannelsFrom,
+  createTvChannelsLoader
+} from '../server/scraper.js';
 
 let pass = 0;
 let fail = 0;
@@ -268,6 +280,64 @@ console.log('七、★ 离线故障注入：改版 / 载荷异常必须显式报
       String(liveRes.scrapeError));
   } finally {
     globalThis.fetch = origFetch;
+  }
+}
+
+/* ================================================================== */
+console.log('');
+console.log('八、★ m3uFiles 路径限制与保底频道按 mtime 重载（P2-5）');
+{
+  const root = mkdtempSync(join(tmpdir(), 'nightowl-scraper-'));
+  try {
+    mkdirSync(join(root, 'playlists'), { recursive: true });
+    ok('★ resolveM3uPath 拒绝 ../ 越界', resolveM3uPath('../outside.m3u', root) === null);
+    ok('resolveM3uPath 允许仓库内路径',
+      resolveM3uPath('playlists/a.m3u', root) === join(root, 'playlists', 'a.m3u'));
+
+    const m3uPath = join(root, 'playlists', 'sports.m3u');
+    writeFileSync(
+      m3uPath,
+      [
+        '#EXTM3U',
+        '#EXTINF:-1 group-title="央视",CCTV-5 体育',
+        'http://iptv.example.com/cctv5.m3u8'
+      ].join('\n')
+    );
+    const configPath = join(root, 'tv-channels.local.json');
+    writeFileSync(
+      configPath,
+      JSON.stringify({
+        channels: [{ id: 'tv-1', name: '保底', url: 'https://tv.example.com/a.m3u8', tag: '保底' }],
+        m3uFiles: ['playlists/sports.m3u', '../outside.m3u']
+      })
+    );
+    const loaded = loadTvChannelsFrom(configPath, root);
+    ok('★ m3uFiles 只加载仓库内文件，越界路径被忽略',
+      loaded.length === 2 && loaded.some(c => c.url === 'http://iptv.example.com/cctv5.m3u8'),
+      JSON.stringify(loaded));
+
+    const load = createTvChannelsLoader(configPath, root);
+    const first = load();
+    ok('首次加载返回 2 条', first.length === 2, JSON.stringify(first));
+
+    writeFileSync(
+      m3uPath,
+      [
+        '#EXTM3U',
+        '#EXTINF:-1 group-title="央视",CCTV-5 体育',
+        'http://iptv.example.com/cctv5.m3u8',
+        '#EXTINF:-1 group-title="Sports",TNT Sports 1',
+        'https://iptv.example.com/tnt1.m3u8'
+      ].join('\n')
+    );
+    const future = new Date(Date.now() + 2000);
+    utimesSync(m3uPath, future, future);
+    const second = load();
+    ok('★ m3u 文件 mtime 变化后自动重载',
+      second.length === 3 && second.some(c => c.url === 'https://iptv.example.com/tnt1.m3u8'),
+      JSON.stringify(second));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
   }
 }
 
