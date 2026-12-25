@@ -100,7 +100,7 @@ export default function MeScreen() {
     router.push({ pathname: '/match/[id]', params: { id } });
 
   return (
-    <Screen scroll onRefresh={quickRefresh} refreshing={syncing || quickPulling}>
+    <Screen scroll onRefresh={quickRefresh} refreshing={quickPulling}>
       <View style={styles.header}>
         <Text style={styles.title}>我的</Text>
         <Pressable
