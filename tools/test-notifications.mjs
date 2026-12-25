@@ -118,6 +118,15 @@ console.log('三、实时事件摘要与通知文案');
   const ft = fullTimeNotification(match, live);
   ok('★ 终场通知标题含最终比分', ft.title === '终场 · 阿森纳 2-1 考文垂', ft.title);
   ok('终场通知引导查看回顾与集锦', ft.body.includes('赛后回顾与集锦'), ft.body);
+
+  const gnHidden = liveEventNotification(match, live, goal, { spoilerFree: true, revealed: false });
+  ok('★ 防剧透未揭晓时实时通知不含比分', gnHidden.title === '进球 · 阿森纳 vs 考文垂', gnHidden.title);
+  const gnShown = liveEventNotification(match, live, goal, { spoilerFree: true, revealed: true });
+  ok('已揭晓时实时通知恢复比分', gnShown.title === '进球 · 阿森纳 2-1 考文垂', gnShown.title);
+  const ftHidden = fullTimeNotification(match, live, { spoilerFree: true, revealed: false });
+  ok('★ 防剧透未揭晓时终场通知不含比分', ftHidden.title === '终场 · 阿森纳 vs 考文垂', ftHidden.title);
+  const ftShown = fullTimeNotification(match, live, { spoilerFree: true, revealed: true });
+  ok('已揭晓时终场通知恢复比分', ftShown.title === '终场 · 阿森纳 2-1 考文垂', ftShown.title);
 }
 
 /* ================================================================== */
