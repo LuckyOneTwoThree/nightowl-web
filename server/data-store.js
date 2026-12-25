@@ -61,6 +61,26 @@ export function userMetaPath() {
   return d ? resolve(d, 'fixtures-meta.json') : null;
 }
 
+/**
+ * 从场次日期推断赛季（欧洲主流联赛口径：8 月—次年 5 月，6-7 月归上一赛季）。
+ * 用于老用户没有 fixtures-meta.json 时判断用户文件属于哪个赛季。
+ */
+export function inferSeasonFromFixtures(list) {
+  const counts = new Map();
+  for (const m of list || []) {
+    const match = String(m?.t || '').match(/^(\d{4})-(\d{2})-/);
+    if (!match) continue;
+    const year = Number(match[1]);
+    const month = Number(match[2]);
+    if (!Number.isFinite(year) || !Number.isFinite(month) || month < 1 || month > 12) continue;
+    const startYear = month >= 8 ? year : year - 1;
+    const season = `${startYear}-${String((startYear + 1) % 100).padStart(2, '0')}`;
+    counts.set(season, (counts.get(season) || 0) + 1);
+  }
+  if (!counts.size) return null;
+  return [...counts.entries()].sort((a, b) => b[1] - a[1] || b[0].localeCompare(a[0]))[0][0];
+}
+
 /** 内置快照的赛季（由 `npm run sync:scores:apply` 写盘时盖章；读不到返回 null） */
 export function builtinSeason() {
   try {
@@ -247,11 +267,25 @@ export async function loadFixtures() {
      *
      * 两侧赛季都已知且不同 → 以内置为准，并把上季用户文件改名归档
      * （`fixtures-2026-27.bak.json`，不删除——里面是用户真金白银同步来的数据）。
-     * 任一未知（老用户没有 meta、或内置 meta 读不到）→ 按同一赛季处理，保持旧行为。
+     * 老用户没有 meta（或旧版写过 season:'unknown'）时，从用户文件场次日期推断赛季：
+     * 与内置明显不符同样归档并告警，避免上季比分灌进新赛季。
      */
     const builtinS = builtinSeason();
-    const userS = loadUserMeta()?.season ?? null;
+    const meta = loadUserMeta();
+    let userS = meta?.season ?? null;
+    if (userS === 'unknown') userS = null;
+    let userParsed = null;
+    if (!userS) {
+      userParsed = parseFixtures(await readFile(userPath, 'utf8'));
+      const inferred = inferSeasonFromFixtures(userParsed);
+      if (inferred) userS = inferred;
+    }
     if (builtinS && userS && builtinS !== userS) {
+      if (!meta?.season || meta.season === 'unknown') {
+        console.warn(
+          `[data-store] 用户数据缺少有效赛季章，按场次日期推断为 ${userS}，与内置 ${builtinS} 不符；已归档旧文件避免跨赛季污染`
+        );
+      }
       archiveUserFixtures(userS);
       result = sanitizeLoadedFixtures(parseFixtures(await readFile(BUILT_IN, 'utf8')));
     } else {
@@ -261,8 +295,7 @@ export async function loadFixtures() {
         readFile(userPath, 'utf8')
       ]);
       const builtinParsed = parseFixtures(builtinRaw);
-      const meta = loadUserMeta();
-      const merged = mergeFixtures(builtinParsed, parseFixtures(userRaw), {
+      const merged = mergeFixtures(builtinParsed, userParsed ?? parseFixtures(userRaw), {
         writer: meta?.writer === 'sparse' ? 'sparse' : 'dense',
         builtinRev: builtinRev()
       });
@@ -350,8 +383,12 @@ export function saveFixtures(next) {
     mkdirSync(dirname(p), { recursive: true });
     writeFileSync(tmp, body, 'utf8');
     renameSync(tmp, p);
-    // 盖章：这份用户数据属于哪个赛季、以什么方式写、对应哪个内置修订
-    const metaSaved = saveUserMeta(builtinSeason() || 'unknown', { writer: 'sparse', builtinRev: builtinRev() });
+    // 盖章：这份用户数据属于哪个赛季、以什么方式写、对应哪个内置修订。
+    // 内置 meta 缺失时从场次日期推断，绝不写 'unknown'（否则下次内置 meta 出现会被误判跨赛季归档）。
+    const metaSaved = saveUserMeta(builtinSeason() || inferSeasonFromFixtures(next) || null, {
+      writer: 'sparse',
+      builtinRev: builtinRev()
+    });
     fixturesCache = null;
     if (!metaSaved) {
       // fixtures 已 rename 而 meta 失败 = 部分成功：下次启动 sparse 会被当 dense 读，

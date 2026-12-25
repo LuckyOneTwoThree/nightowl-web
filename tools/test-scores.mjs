@@ -18,7 +18,7 @@ import { createServer, checkedPendingIds, pendingMatchIds } from '../server/inde
 import { mergeEvents, fetchAllEvents } from '../server/sources/index.js';
 import { parseRound } from '../server/sources/openfootball.js';
 import { loadRules } from '../server/proxy.js';
-import { freshness, mergeFixtures, loadFixtures, saveFixtures, builtinSeason, rollbackUserFixtures } from '../server/data-store.js';
+import { freshness, mergeFixtures, loadFixtures, saveFixtures, builtinSeason, rollbackUserFixtures, inferSeasonFromFixtures } from '../server/data-store.js';
 import { canAdvanceSnapshot, writeJsonAtomic } from '../server/snapshot-write.js';
 import { ts } from '../src/core/engine.js';
 
@@ -832,32 +832,70 @@ console.log('十四、★ 跨赛季隔离（id 不含赛季，不同赛季绝不
 
   // 用内置里不存在的 id：这样"上季数据有没有混进来"可以用存在性直接判定，
   // 不能拿真实场次比 sc —— 内置自己的赛季首战就是 3-0，会假红。
-  const sample = [{ id: 'PL-99-OLD-SEASON', l: 'PL', r: 99, t: '2026-05-20T03:00', st: 'done', sc: '9-9', h: 'ARS', a: 'TOT' }];
-  const writeUser = (season) => {
+  const sampleOld = [{ id: 'PL-99-OLD-SEASON', l: 'PL', r: 99, t: '2026-05-20T03:00', st: 'done', sc: '9-9', h: 'ARS', a: 'TOT' }];
+  const sampleNow = [{ id: 'PL-99-CUR-SEASON', l: 'PL', r: 99, t: '2026-11-20T03:00', st: 'done', sc: '1-0', h: 'ARS', a: 'TOT' }];
+  const writeUser = (season, sample = sampleOld) => {
     writeFileSync(userFx, JSON.stringify(sample), 'utf8');
     if (season === undefined) rmSync(userMeta, { force: true });
     else writeFileSync(userMeta, JSON.stringify({ season }), 'utf8');
   };
+  const cleanBak = () => {
+    for (const f of readdirSync(tmpDir)) {
+      if (f.includes('.bak.json')) rmSync(resolve(tmpDir, f), { force: true });
+    }
+  };
 
   try {
     ok('内置快照带赛季章', typeof seasonNow === 'string' && seasonNow.length > 0, String(seasonNow));
+    ok('inferSeasonFromFixtures 按日期推断赛季',
+      inferSeasonFromFixtures(sampleNow) === seasonNow &&
+        inferSeasonFromFixtures(sampleOld) === '2025-26' &&
+        inferSeasonFromFixtures([]) === null,
+      `${inferSeasonFromFixtures(sampleNow)} / ${inferSeasonFromFixtures(sampleOld)}`);
 
     // ① 同赛季（显式盖章）：正常合并，不归档
-    writeUser(seasonNow);
+    writeUser(seasonNow, sampleNow);
     const same = await loadFixtures();
-    ok('★ 同赛季：正常合并', same.length === fixtures.length + 1 && same.some(m => m.id === 'PL-99-OLD-SEASON'),
+    ok('★ 同赛季：正常合并', same.length === fixtures.length + 1 && same.some(m => m.id === 'PL-99-CUR-SEASON'),
       `${same.length} vs ${fixtures.length + 1}`);
     ok('同赛季不产生归档文件', readdirSync(tmpDir).every(f => !f.includes('.bak.json')));
 
-    // ② 老用户没有 meta：按同赛季处理（向后兼容，不轻易丢数据）
-    writeUser(undefined);
+    // ② 老用户没有 meta，但场次日期属于本赛季：按同赛季合并（向后兼容，不轻易丢数据）
+    writeUser(undefined, sampleNow);
     const legacy = await loadFixtures();
-    ok('★ 无 meta 的老用户：按同赛季合并（不归档）', legacy.length === fixtures.length + 1,
+    ok('★ 无 meta 的老用户（本赛季日期）：按同赛季合并（不归档）', legacy.length === fixtures.length + 1,
       `${legacy.length}`);
     ok('老用户不产生归档文件', readdirSync(tmpDir).every(f => !f.includes('.bak.json')));
 
-    // ③ 跨赛季：以内置为准，用户文件改名归档（不删除）
-    writeUser('2025-26');
+    // ②b 老用户没有 meta，但场次日期属于上赛季：必须归档，不能把旧比分灌进新赛季
+    const warns = [];
+    const origWarn = console.warn;
+    console.warn = (...args) => warns.push(args.join(' '));
+    try {
+      writeUser(undefined, sampleOld);
+      const legacyOld = await loadFixtures();
+      ok('★ 无 meta 的老用户（上赛季日期）：归档旧文件，只用内置快照',
+        legacyOld.length === fixtures.length && !legacyOld.some(m => m.id === 'PL-99-OLD-SEASON'),
+        `${legacyOld.length}`);
+      ok('★ 无 meta 跨赛季归档时输出告警', warns.some(w => /推断|归档/.test(w)), warns.join(' | '));
+      ok('旧赛季文件被归档而非删除',
+        readdirSync(tmpDir).some(f => f === 'fixtures-2025-26.bak.json'),
+        readdirSync(tmpDir).join(','));
+    } finally {
+      console.warn = origWarn;
+    }
+    cleanBak();
+
+    // ②c 旧版写过的 season:'unknown'：同样按日期推断，不能当成同赛季
+    writeUser('unknown', sampleOld);
+    const unknownMeta = await loadFixtures();
+    ok('★ season:unknown 不被当作同赛季（按日期推断后归档）',
+      unknownMeta.length === fixtures.length && !unknownMeta.some(m => m.id === 'PL-99-OLD-SEASON'),
+      `${unknownMeta.length}`);
+    cleanBak();
+
+    // ③ 跨赛季（显式盖章）：以内置为准，用户文件改名归档（不删除）
+    writeUser('2025-26', sampleOld);
     const crossed = await loadFixtures();
     ok('★ 跨赛季：只用内置快照', crossed.length === fixtures.length, `${crossed.length}`);
     ok('★ 跨赛季：旧赛季用户文件被归档而非删除',
@@ -871,7 +909,7 @@ console.log('十四、★ 跨赛季隔离（id 不含赛季，不同赛季绝不
     ok('跨赛季：生效数据规模回到内置快照', crossed.length === fixtures.length, `${crossed.length}`);
 
     // ④ 写盘会盖章：下次启动能认出这是本赛季的数据
-    const saved = saveFixtures(sample);
+    const saved = saveFixtures(sampleNow);
     ok('写盘成功', saved.ok === true, JSON.stringify(saved));
     ok('★ 写盘时盖上本赛季章', JSON.parse(readFileSync(userMeta, 'utf8')).season === seasonNow,
       readFileSync(userMeta, 'utf8'));
