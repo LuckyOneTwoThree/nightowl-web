@@ -1436,6 +1436,29 @@ console.log('二十七、★ /api/scores/sync dry-run 不写 score-checks.json�
   }
 }
 
+/* ================================================================== */
+console.log('');
+console.log('二十八、★ 无开球时间的歧义事件记录为 unmatched（P2-5）');
+{
+  const base = {
+    league: 'PL', homeId: 'ARS', awayId: 'CHE', state: 'sched', source: 'espn', sources: ['espn']
+  };
+  const r = mergeEvents([
+    { ...base, kickoff: '2026-12-20T23:00' },
+    { ...base, kickoff: '2026-12-27T23:00' },
+    { ...base, kickoff: null, source: 'openfootball', sources: ['openfootball'] }
+  ]);
+  ok('★ 多簇 + 无 kickoff 事件不再静默丢弃，进入 unmatched',
+    r.unmatched.length === 1 && r.unmatched[0].h === 'ARS' && /缺少开球时间/.test(r.unmatched[0].reason),
+    JSON.stringify(r.unmatched));
+  ok('两个有时间的簇仍正常合并', r.merged.length === 2, JSON.stringify(r.merged));
+
+  const onlyOrphan = mergeEvents([{ ...base, kickoff: null }]);
+  ok('★ 仅有无 kickoff 事件时也记录为 unmatched',
+    onlyOrphan.unmatched.length === 1 && onlyOrphan.merged.length === 0,
+    JSON.stringify(onlyOrphan));
+}
+
 console.log('');
 console.log('────────────────────────────────────────────────────');
 console.log(`通过 ${pass} 项，失败 ${fail} 项`);if (fail > 0) {

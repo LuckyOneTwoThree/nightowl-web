@@ -205,6 +205,7 @@ export function mergeEvents(events, priorityOrder = DEFAULT_ORDER) {
 
   const merged = [];
   const conflicts = [];
+  const unmatched = [];
 
   for (const [pairKey, list] of groups) {
     // 同一对阵可能在一个赛季出现两次（欧冠联赛阶段 + 淘汰赛复赛）：
@@ -221,8 +222,24 @@ export function mergeEvents(events, priorityOrder = DEFAULT_ORDER) {
       if (hit) hit.list.push(e);
       else clusters.push({ ts: kickoffTs, list: [e] });
     }
-    if (orphans.length && clusters.length === 1) clusters[0].list.push(...orphans);
-    else if (orphans.length && clusters.length === 0) clusters.push({ ts: NaN, list: orphans });
+    // 缺时间的事件只有唯一一场时才并入；多场同对阵时不猜归属，并显式记录为 unmatched。
+    if (orphans.length && clusters.length === 1) {
+      clusters[0].list.push(...orphans);
+    } else if (orphans.length) {
+      for (const e of orphans) {
+        unmatched.push({
+          league: e.league,
+          h: e.homeId,
+          a: e.awayId,
+          at: e.kickoff || null,
+          sources: e.sources || (e.source ? [e.source] : []),
+          reason:
+            clusters.length > 1
+              ? '缺少开球时间且同对阵存在多场，无法确定归属'
+              : '缺少开球时间，无法匹配本地场次'
+        });
+      }
+    }
 
     for (const cluster of clusters) {
       const key = clusters.length > 1 ? `${pairKey}@${cluster.ts}` : pairKey;
@@ -230,5 +247,5 @@ export function mergeEvents(events, priorityOrder = DEFAULT_ORDER) {
     }
   }
 
-  return { merged, conflicts };
+  return { merged, conflicts, unmatched };
 }

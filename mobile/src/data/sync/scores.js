@@ -643,11 +643,11 @@ export async function syncScores({ fixtures, rules, months, allMonths = false, s
     deadlineMs: quick ? 20000 : 90000
   });
 
-  const { merged, conflicts } = mergeEvents(events, order);
+  const { merged, conflicts, unmatched: mergeUnmatched = [] } = mergeEvents(events, order);
   const { patches, stats, unmatched, incompleteScore } = planPatches(merged, fixtures, conflicts);
 
   return {
-    patches, merged, conflicts, unmatched, incompleteScore,
+    patches, merged, conflicts, unmatched: [...mergeUnmatched, ...unmatched], incompleteScore,
     bySource, errors,
     stats,
     months: list,

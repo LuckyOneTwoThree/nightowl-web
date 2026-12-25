@@ -642,12 +642,13 @@ export async function syncScores({ fixtures, rules, months, allMonths = false, s
     maxDurationMs: Number.isFinite(cfg.maxDurationMs) ? cfg.maxDurationMs : 90_000
   });
 
-  const { merged, conflicts } = mergeEvents(events, order);
+  const { merged, conflicts, unmatched: mergeUnmatched = [] } = mergeEvents(events, order);
   const { patches, stats, unmatched, incompleteScore, timeRejected } = planPatches(merged, fixtures, conflicts);
+  const allUnmatched = [...mergeUnmatched, ...unmatched];
   const attempted = Object.values(bySource || {}).some(info => (info.requests || 0) > 0);
 
   return {
-    patches, merged, conflicts, unmatched, incompleteScore, timeRejected,
+    patches, merged, conflicts, unmatched: allUnmatched, incompleteScore, timeRejected,
     bySource, errors,
     attempted,
     truncated: !!truncated,
