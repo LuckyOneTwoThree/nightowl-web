@@ -16,6 +16,7 @@ import {
   computeWeek,
   computeScheduleRows,
   defaultScheduleFilters,
+  dayCounts,
   stateOf,
   liveCountAt,
   groupTonight,
