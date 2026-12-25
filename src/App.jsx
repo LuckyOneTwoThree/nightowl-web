@@ -1277,9 +1277,11 @@ export default function App() {
     const firstPending = ids.find(id => !queueWatchedIds.has(id)) || ids[0];
     setDigestSession(createDigestSession(ids, firstPending));
     closeMorningDigest();
+    closeSettings();
+    closePalette();
     setActiveMatchId(firstPending);
     setView(prev => (prev === 'me' ? 'tonight' : prev));
-  }, [morningDigestAll.items, queueWatchedIds, closeMorningDigest]);
+  }, [morningDigestAll.items, queueWatchedIds, closeMorningDigest, closeSettings, closePalette]);
 
   const exitDigestSession = useCallback(() => setDigestSession(null), []);
 
@@ -1789,7 +1791,10 @@ export default function App() {
               onRemoveWatchLater={removeWatchLater}
               onMarkWatchLaterWatched={markWatchLaterWatched}
               onToggleWatchLater={toggleWatchLater}
-              onOpenMorningDigest={() => setMorningDigestOpen(true)}
+              onOpenMorningDigest={() => {
+                closeSettings();
+                setMorningDigestOpen(true);
+              }}
               weekIds={weekBestIds}
               desktopSettings={desktopSettings}
               onDesktopSettingsChange={updateDesktopSettings}
