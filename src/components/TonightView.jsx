@@ -42,7 +42,10 @@ function SameKickoffPanel({
   // 不在面板内部再套一层滚动容器 —— 内层滚动会裁掉最后一行和 active 行描边。
   if (group.length < 2) return null;
   const kickoff = String(group[0].t || '').split('T')[1] || '';
-  const indexed = group.map(m => ({ m, index: evalOne(m, prefs, undefined, { excludeIds }).index }));
+  const indexed = group.map(m => ({
+    m,
+    index: evalOne(m, prefs, undefined, { excludeIds: excludedIds }).index
+  }));
   const topIndex = indexed.reduce((max, x) => Math.max(max, x.index), 0);
   const visible = expanded ? group : [];
 
@@ -68,7 +71,7 @@ function SameKickoffPanel({
       {expanded && (
         <div id="same-kickoff-list" className="mt-2 space-y-1 rounded-lg bg-surface-panel/30 p-1">
           {visible.map(m => {
-          const { index } = evalOne(m, prefs, undefined, { excludeIds });
+          const { index } = evalOne(m, prefs, undefined, { excludeIds: excludedIds });
           const ledger = sleepLedgerFor(m, prefs);
           const active = m.id === activeMatchId;
           const queueState = queueStatusOf(watchLater, m.id);
@@ -250,7 +253,7 @@ export default function TonightView({
   };
 
   const renderRow = m => {
-    const { ev, index } = evalOne(m, prefs, now, { excludeIds });
+    const { ev, index } = evalOne(m, prefs, now, { excludeIds: excludedIds });
     const st = stateOf(m, now);
     return (
       <MatchRow
