@@ -8,8 +8,8 @@
  * 约定：
  *   · desktop 的 revealed 是 Set；mobile store 的 revealedIds 是对象；
  *   · 这里同时兼容 Set / Array / object，调用方不再各自写 has。
- *   · 只排除「当前夜猫日」已完赛但未揭晓的场次，避免把整季历史都隐藏掉；
- *     历史视图仍由各统计函数自己的 cutoffTs 控制。
+ *   · 排除「当前夜猫日 + 前一夜猫日」已完赛但未揭晓的场次，覆盖 06:00 后的
+ *     晨间补看窗口；不扩大到整季历史，历史视图仍由各统计函数自己的 cutoffTs 控制。
  */
 
 import { isFinished, nightOf, owlDay } from './engine.js';
@@ -44,7 +44,11 @@ export function liveScoreForDisplay(score, spoilerFree, revealed) {
 }
 
 /**
- * 当前夜猫日、已完赛但尚未揭晓的场次 ID 集合。
+ * 当前夜猫日与前一夜猫日、已完赛但尚未揭晓的场次 ID 集合。
+ *
+ * 06:00 后 nightOf 滚到当天，昨夜凌晨完赛的场次 owlDay 仍是前一天；只排除
+ * 当前夜猫日会让晨间补看窗口的排除集变空。这里固定覆盖两个夜猫日，既堵住
+ * 06:00–23:59 的盲区，也不把整季历史都隐藏掉。
  *
  * @param {Array} fixtures 全量赛程（必须走 getFixtures()）
  * @param {number} nowTs 当前时间
@@ -54,11 +58,11 @@ export function liveScoreForDisplay(score, spoilerFree, revealed) {
 export function unrevealedTonightIds(fixtures, nowTs, spoilerFree, revealed) {
   const out = new Set();
   if (!spoilerFree) return out;
-  const night = nightOf(nowTs);
+  const nights = new Set([nightOf(nowTs), nightOf(nowTs - 86400000)]);
   for (const m of fixtures || []) {
     if (!m || !m.id || !m.sc) continue;
     if (!isFinished(m)) continue;
-    if (owlDay(m.t) !== night) continue;
+    if (!nights.has(owlDay(m.t))) continue;
     if (hasRevealed(revealed, m.id)) continue;
     out.add(m.id);
   }

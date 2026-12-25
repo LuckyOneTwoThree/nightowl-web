@@ -35,8 +35,10 @@ const fixtures = [
   { id: 'N2', l: 'PL', r: 1, t: '2026-10-27T20:00', st: 'done', h: 'A', a: 'C', sc: '2-2' },
   // 凌晨场：owlDay 仍是 10-27
   { id: 'N3', l: 'PL', r: 1, t: '2026-10-28T01:00', st: 'done', h: 'A', a: 'D', sc: '0-1' },
-  // 次日白天：不属于今晚
-  { id: 'N4', l: 'PL', r: 1, t: '2026-10-26T07:00', st: 'done', h: 'A', a: 'E', sc: '3-0' },
+  // 前一夜猫日（10-26）的凌晨场：06:00 后仍必须排除
+  { id: 'N6', l: 'PL', r: 1, t: '2026-10-27T03:00', st: 'done', h: 'A', a: 'E', sc: '3-0' },
+  // 更早的白天场：不属于当前/前一夜猫日
+  { id: 'N4', l: 'PL', r: 1, t: '2026-10-25T07:00', st: 'done', h: 'A', a: 'E', sc: '3-0' },
   { id: 'N5', l: 'PL', r: 2, t: '2026-10-27T23:00', st: 'sched', h: 'A', a: 'D' }
 ];
 
@@ -56,18 +58,47 @@ console.log('一、今晚未揭晓集合');
       liveScoreForDisplay(score, false, false) === score);
 
   const ids = unrevealedTonightIds(fixtures, now, true, new Set(['N1']));
-  ok('★ 只排除当前夜猫日且未揭晓的已完赛场次',
-    ids.has('N2') && ids.has('N3') && !ids.has('N1') && !ids.has('N4') && !ids.has('N5'),
+  ok('★ 排除当前夜猫日 + 前一夜猫日未揭晓的已完赛场次',
+    ids.has('N2') && ids.has('N3') && ids.has('N6') && !ids.has('N1') && !ids.has('N4') && !ids.has('N5'),
     [...ids].join(','));
   ok('★ 关闭防剧透时不排除任何场次', unrevealedTonightIds(fixtures, now, false, new Set()).size === 0);
-  ok('★ 跨过 06:00 的白天场次不属于今晚', !unrevealedTonightIds(fixtures, now, true, new Set()).has('N4'));
+  ok('★ 更早的白天场次不属于当前/前一夜猫日', !unrevealedTonightIds(fixtures, now, true, new Set()).has('N4'));
+
+  // 晨间补看窗口：05:30 仍属前一夜猫日；06:01 / 07:30 已滚到当天，但昨夜场次必须继续排除。
+  const morningFixtures = [
+    { id: 'M-early', l: 'PL', r: 1, t: '2026-10-27T03:00', st: 'done', h: 'A', a: 'B', sc: '2-1' }, // owlDay 10-26
+    { id: 'M-late', l: 'PL', r: 1, t: '2026-10-27T05:30', st: 'done', h: 'A', a: 'C', sc: '1-0' }, // owlDay 10-26
+    { id: 'M-old', l: 'PL', r: 1, t: '2026-10-25T03:00', st: 'done', h: 'A', a: 'D', sc: '1-0' }, // owlDay 10-24
+    { id: 'M-today', l: 'PL', r: 1, t: '2026-10-27T08:00', st: 'done', h: 'A', a: 'E', sc: '1-0' } // owlDay 10-27
+  ];
+  const at0530 = unrevealedTonightIds(morningFixtures, ts('2026-10-27T05:30'), true, new Set());
+  ok('★ 05:30 排除昨夜（10-26）未揭晓场次，不提前排除当天场次',
+    at0530.has('M-early') && at0530.has('M-late') && !at0530.has('M-today') && !at0530.has('M-old'),
+    [...at0530].join(','));
+  const at0601 = unrevealedTonightIds(morningFixtures, ts('2026-10-27T06:01'), true, new Set());
+  ok('★ 06:01 跨过日界后昨夜未揭晓场次仍被排除',
+    at0601.has('M-early') && at0601.has('M-late') && at0601.has('M-today') && !at0601.has('M-old'),
+    [...at0601].join(','));
+  const at0730 = unrevealedTonightIds(morningFixtures, ts('2026-10-27T07:30'), true, new Set());
+  ok('★ 07:30 晨间补看窗口昨夜未揭晓场次仍被排除',
+    at0730.has('M-early') && at0730.has('M-late') && at0730.has('M-today') && !at0730.has('M-old'),
+    [...at0730].join(','));
+  const revealedMorning = unrevealedTonightIds(
+    morningFixtures,
+    ts('2026-10-27T07:30'),
+    true,
+    new Set(['M-early', 'M-late'])
+  );
+  ok('★ 已揭晓的昨夜场次从排除集移除',
+    !revealedMorning.has('M-early') && !revealedMorning.has('M-late') && revealedMorning.has('M-today'),
+    [...revealedMorning].join(','));
 }
 
 console.log('');
 console.log('二、stats 排除透传');
 {
   const exclude = unrevealedTonightIds(fixtures, now, true, new Set(['N1']));
-  const current = fixtures[4];
+  const current = fixtures.find(m => m.id === 'N5');
   const form = computeTeamForm('A', current, fixtures, 5, { excludeIds: exclude });
   ok('★ 近 5 场排除未揭晓场次', form.length === 2 && form.every(f => !['N2','N3'].includes(f.matchId)),
     form.map(f => f.matchId).join(','));
