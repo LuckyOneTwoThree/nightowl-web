@@ -874,17 +874,13 @@ export function createServer(rules = loadRules(), log = console, deps = {}) {
           let icsText;
           try {
             icsText = buildPlanIcs(picks, sleepProfile, { now: nowTs, reminderMinutes });
-          } catch {
-            icsText = [
-              'BEGIN:VCALENDAR',
-              'VERSION:2.0',
-              'PRODID:-//NightOwl Terrace//Weekly Plan//CN',
-              'CALSCALE:GREGORIAN',
-              'METHOD:PUBLISH',
-              'X-WR-CALNAME:夜猫看台 · 本周精选计划',
-              'END:VCALENDAR',
-              ''
-            ].join('\r\n');
+          } catch (err) {
+            // 空集必须明确报错，不能返回 200 空日历（PRD FR-09）
+            if (/暂无可导出/.test(String(err?.message || ''))) {
+              sendJSON(res, 422, { ok: false, error: '没有可导出的场次' });
+              return;
+            }
+            throw err;
           }
 
           const headers = {

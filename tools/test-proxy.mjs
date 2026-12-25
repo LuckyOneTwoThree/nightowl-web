@@ -449,6 +449,12 @@ console.log('七、端点来源防护与 plan.ics 缺省参数');
     icsOk.status === 200 && icsBody.includes('BEGIN:VEVENT') && icsBody.includes('TRIGGER:-PT30M'),
     `${icsOk.status} len=${icsBody.length}`);
 
+  const icsEmpty = await fetch(`http://127.0.0.1:${icsPort}/api/calendar/plan.ics?ids=NOPE`);
+  const icsEmptyJson = await icsEmpty.json().catch(() => ({}));
+  ok('★ 无可导出场次时返回 422 JSON 而非 200 空日历',
+    icsEmpty.status === 422 && icsEmptyJson.ok === false && /没有可导出/.test(icsEmptyJson.error || ''),
+    `${icsEmpty.status} ${JSON.stringify(icsEmptyJson)}`);
+
   for (const ep of ['/api/live?matchId=PL-99-ARS-MCI', '/api/highlights?matchId=PL-99-ARS-MCI', '/api/recap?matchId=PL-99-ARS-MCI', '/api/drama?matchId=PL-99-ARS-MCI', '/api/radar?matchId=PL-99-ARS-MCI']) {
     const blocked = await fetch(`http://127.0.0.1:${icsPort}${ep}`, {
       headers: { 'Sec-Fetch-Site': 'cross-site' }
