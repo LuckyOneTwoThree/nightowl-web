@@ -78,8 +78,8 @@ export const TIERS = [
 
 export function sleepTier(t) {
   const m = parseMin(t);
-  // 时间不可解析时给最轻档而不是抛异常；validateFixtures 会在落库前拦截这类脏数据。
-  if (!Number.isFinite(m)) return TIERS[1];
+  // 时间不可解析时给最轻档（S0 零成本）而不是抛异常；validateFixtures 会在落库前拦截这类脏数据。
+  if (!Number.isFinite(m)) return TIERS[0];
   if (m <= 30) return TIERS[1];            // 00:00–00:30 → S1
   if (m <= 150) return TIERS[2];           // 00:30–02:30 → S2
   if (m < 240) return TIERS[3];            // 02:30–04:00 → S3

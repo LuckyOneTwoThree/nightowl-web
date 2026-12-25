@@ -16,7 +16,7 @@ import {
   sleepLedger,
   stopLossAt
 } from '../src/core/sleep.js';
-import { ts } from '../src/core/engine.js';
+import { sleepTier, ts } from '../src/core/engine.js';
 
 let pass = 0;
 let fail = 0;
@@ -55,6 +55,20 @@ ok('isSleepProfileReady 要求已启用且有效',
   isSleepProfileReady(profile) === true &&
     isSleepProfileReady({ ...profile, enabled: false }) === false &&
     isSleepProfileReady({ ...profile, wakeTime: '25:00' }) === false);
+
+console.log('');
+console.log('一·五、睡眠档位边界');
+
+ok('22:30 开球 → S0', sleepTier('2026-11-02T22:30').label === 'S0', sleepTier('2026-11-02T22:30').label);
+ok('22:31 开球 → S1', sleepTier('2026-11-02T22:31').label === 'S1', sleepTier('2026-11-02T22:31').label);
+ok('00:30 开球 → S1', sleepTier('2026-11-03T00:30').label === 'S1', sleepTier('2026-11-03T00:30').label);
+ok('00:31 开球 → S2', sleepTier('2026-11-03T00:31').label === 'S2', sleepTier('2026-11-03T00:31').label);
+ok('02:30 开球 → S2', sleepTier('2026-11-03T02:30').label === 'S2', sleepTier('2026-11-03T02:30').label);
+ok('02:31 开球 → S3', sleepTier('2026-11-03T02:31').label === 'S3', sleepTier('2026-11-03T02:31').label);
+ok('04:00 开球 → S4', sleepTier('2026-11-03T04:00').label === 'S4', sleepTier('2026-11-03T04:00').label);
+ok('06:59 开球 → S4', sleepTier('2026-11-03T06:59').label === 'S4', sleepTier('2026-11-03T06:59').label);
+ok('07:00 开球 → S0', sleepTier('2026-11-03T07:00').label === 'S0', sleepTier('2026-11-03T07:00').label);
+ok('★ 非法时间返回最轻档 S0（零成本）', sleepTier('bad').label === 'S0' && sleepTier(null).label === 'S0', sleepTier('bad').label);
 
 console.log('');
 console.log('二、剩余睡眠计算');
