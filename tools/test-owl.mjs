@@ -171,6 +171,17 @@ console.log('二、本周视图');
   );
   ok('★ 重度档覆盖 5 天以上时给出取舍动作，而不是逐日复述',
     heavyWeekAdvice.includes('主看夜'), heavyWeekAdvice);
+  const mixedAdvice = weekDistributionAdvice([
+    { date: '2026-11-02', cost: 3.5 },
+    { date: '2026-11-03', cost: 2.5 },
+    { date: '2026-11-04', cost: 0 }
+  ]);
+  ok('★ 存在 S2 日时周度建议不误写为 S0–S1', mixedAdvice.includes('S0–S2'), mixedAdvice);
+  const lightAdvice = weekDistributionAdvice([
+    { date: '2026-11-02', cost: 3.5 },
+    { date: '2026-11-03', cost: 1.0 }
+  ]);
+  ok('仅 S0–S1 时仍写 S0–S1', lightAdvice.includes('S0–S1'), lightAdvice);
 
   const usedRatio = w.plan.budget > 0 ? w.plan.used / w.plan.budget : 0;
   ok('占用不超预算', w.plan.used <= w.plan.budget + 1e-9, `${w.plan.used}/${w.plan.budget}`);
