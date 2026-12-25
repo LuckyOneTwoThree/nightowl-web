@@ -14,6 +14,7 @@
 
 import { readFileSync, writeFileSync, mkdirSync, renameSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
+import { randomUUID } from 'node:crypto';
 import { userDataDir } from './data-store.js';
 
 const FILE = 'score-checks.json';
@@ -50,7 +51,7 @@ function saveChecks(map) {
   if (!file) return;
   try {
     mkdirSync(dirname(file), { recursive: true });
-    const tmp = `${file}.tmp`;
+    const tmp = `${file}.${process.pid}.${randomUUID()}.tmp`;
     writeFileSync(tmp, JSON.stringify(map), 'utf8');
     renameSync(tmp, file);
   } catch (err) {

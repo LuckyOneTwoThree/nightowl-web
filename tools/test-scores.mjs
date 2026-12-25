@@ -11,8 +11,9 @@
 
 import { readFileSync, writeFileSync, mkdtempSync, rmSync, readdirSync, mkdirSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, resolve } from 'node:path';
+import { spawn } from 'node:child_process';
 import { planPatches, applyPatches, validateFixtures, ALLOWED_ST, activeSyncTargets, uclWeeklyTargets, seasonMonths, staleTbdMatches, autoBackfillDays } from '../server/scores.js';
 import { createServer, checkedPendingIds, pendingMatchIds } from '../server/index.js';
 import { mergeEvents, fetchAllEvents } from '../server/sources/index.js';
@@ -1457,6 +1458,49 @@ console.log('二十八、★ 无开球时间的歧义事件记录为 unmatched�
   ok('★ 仅有无 kickoff 事件时也记录为 unmatched',
     onlyOrphan.unmatched.length === 1 && onlyOrphan.merged.length === 0,
     JSON.stringify(onlyOrphan));
+}
+
+/* ================================================================== */
+console.log('');
+console.log('二十九、★ check-log 临时文件名并发安全（P2-5）');
+{
+  const tmpDir = mkdtempSync(resolve(tmpdir(), 'nightowl-checklog-'));
+  const prevEnv = process.env.NIGHTOWL_USER_DATA;
+  process.env.NIGHTOWL_USER_DATA = tmpDir;
+  try {
+    const { recordChecks } = await import('../server/check-log.js');
+    recordChecks(['A'], 1000);
+    recordChecks(['B'], 2000);
+    const files = readdirSync(tmpDir);
+    ok('写入后无残留 .tmp 文件', files.every(f => !f.endsWith('.tmp')), files.join(','));
+    const parsed = JSON.parse(readFileSync(resolve(tmpDir, 'score-checks.json'), 'utf8'));
+    ok('记录内容完整', parsed.A === 1000 && parsed.B === 2000, JSON.stringify(parsed));
+
+    const moduleUrl = pathToFileURL(resolve(ROOT, 'server/check-log.js')).href;
+    const code = `import { recordChecks } from ${JSON.stringify(moduleUrl)}; for (let i = 0; i < 30; i++) recordChecks(['P' + process.pid + '-' + i], Date.now());`;
+    const run = () =>
+      new Promise(res => {
+        const p = spawn(process.execPath, ['--input-type=module', '-e', code], {
+          env: { ...process.env, NIGHTOWL_USER_DATA: tmpDir }
+        });
+        p.on('exit', c => res(c));
+        p.on('error', () => res(-1));
+      });
+    const codes = await Promise.all([run(), run()]);
+    ok('两个进程并发写 check-log 均成功退出', codes.every(c => c === 0), JSON.stringify(codes));
+    let valid = false;
+    try {
+      JSON.parse(readFileSync(resolve(tmpDir, 'score-checks.json'), 'utf8'));
+      valid = true;
+    } catch {
+      valid = false;
+    }
+    ok('并发写后文件仍为合法 JSON', valid);
+  } finally {
+    if (prevEnv === undefined) delete process.env.NIGHTOWL_USER_DATA;
+    else process.env.NIGHTOWL_USER_DATA = prevEnv;
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
 }
 
 console.log('');
