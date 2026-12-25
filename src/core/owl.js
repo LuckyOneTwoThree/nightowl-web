@@ -20,6 +20,11 @@ import { normalizeWeekOverrides } from './week-overrides.js';
 
 const DAY_MS = 86400000;
 
+function toTs(value, fallback = Date.now()) {
+  const n = value instanceof Date ? value.getTime() : Number(value);
+  return Number.isFinite(n) ? n : fallback;
+}
+
 function buildStakesMap(matches, allFixtures, nowTs, excludeIds = null) {
   const map = new Map();
   const standingsCache = new Map();
@@ -242,8 +247,9 @@ function buildWeekDays(weekStartStr, matches) {
  * 未来周前半段被误判成历史、不进计划。
  */
 export function computeWeek(nowTs, prefs, opts = {}) {
+  const safeNow = toTs(nowTs);
   const weekOffset = Number.isFinite(opts.weekOffset) ? Math.trunc(opts.weekOffset) : 0;
-  const anchorTs = nowTs + weekOffset * 7 * DAY_MS;
+  const anchorTs = safeNow + weekOffset * 7 * DAY_MS;
   const night = E.nightOf(anchorTs);
   const weekStartStr = E.mondayOfWall(night);
   const dayDates = [];
@@ -260,8 +266,8 @@ export function computeWeek(nowTs, prefs, opts = {}) {
   // 已踢完但状态未同步的场次（本地单机 + 手动保鲜下很常见）不参与背包、雷区与越线判断。
   const overrides = normalizeWeekOverrides(opts.overrides);
   const blockedSet = new Set(overrides.blockedNights);
-  const actionableMatches = matches.filter(m => isPickable(m, nowTs));
-  const stakesById = buildStakesMap(actionableMatches, allFixtures, nowTs, opts.excludeIds || null);
+  const actionableMatches = matches.filter(m => isPickable(m, safeNow));
+  const stakesById = buildStakesMap(actionableMatches, allFixtures, safeNow, opts.excludeIds || null);
 
   const plan = E.planWeek(
     actionableMatches,
@@ -273,7 +279,7 @@ export function computeWeek(nowTs, prefs, opts = {}) {
     prefs.followedLeagues,
     {
       ...E.PRODUCT_PLAN_OPTS,
-      nowTs,
+      nowTs: safeNow,
       stakesById,
       pinnedIds: overrides.pinnedIds,
       excludedIds: overrides.excludedIds,
@@ -393,7 +399,7 @@ export function dayCounts() {
 
 /** 相对今天偏移 n 天的夜猫日（n=0 即今天；夜猫日口径与 nightOf 一致） */
 export function owlDayOffset(n, nowTs = Date.now()) {
-  return E.nightOf(nowTs + n * 86400000);
+  return E.nightOf(toTs(nowTs) + n * 86400000);
 }
 
 /**

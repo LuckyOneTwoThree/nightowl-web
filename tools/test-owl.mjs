@@ -25,7 +25,7 @@ import {
   sameNightLighterPicks,
   upcomingForTeams,
   evalOne,
-  rankReplayPicks, heroDisplayTier } from '../src/core/owl.js';
+  rankReplayPicks, heroDisplayTier, owlDayOffset } from '../src/core/owl.js';
 import { getFixtures, REC_MAP, rivalries, storylines } from '../src/data/index.js';
 import { computeMatchStakes } from '../src/core/stakes.js';
 import { compareSemver, isNewerVersion } from '../src/core/semver.js';
@@ -1089,6 +1089,14 @@ console.log('十二、引擎时间 helper 边界');
     { nowTs: E.ts('2026-11-01T12:00') }
   );
   ok('★ planWeek 负预算夹到 0 且不返回负 budget', negPlan.budget === 0 && negPlan.best.length === 0, JSON.stringify({ budget: negPlan.budget, best: negPlan.best.length }));
+
+  const weekFromNumber = computeWeek(NOW, prefs);
+  const weekFromDate = computeWeek(new Date(NOW), prefs);
+  ok('★ computeWeek 接受 Date 类型 nowTs', weekFromDate.weekStartStr === weekFromNumber.weekStartStr && weekFromDate.weekStartStr.length === 10, weekFromDate.weekStartStr);
+  const weekFromUndefined = computeWeek(undefined, prefs);
+  ok('★ computeWeek 缺省 nowTs 不产生 NaN 日期', /^\d{4}-\d{2}-\d{2}$/.test(weekFromUndefined.weekStartStr), weekFromUndefined.weekStartStr);
+  ok('★ owlDayOffset 接受 Date 类型 nowTs', owlDayOffset(0, new Date(NOW)) === E.nightOf(NOW), owlDayOffset(0, new Date(NOW)));
+  ok('★ owlDayOffset 缺省 nowTs 不产生 NaN 日期', /^\d{4}-\d{2}-\d{2}$/.test(owlDayOffset(0, undefined)), owlDayOffset(0, undefined));
 }
 
 console.log('');
