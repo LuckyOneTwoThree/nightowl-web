@@ -11,7 +11,7 @@
  */
 
 import { fixturesMeta, getFixtures } from '../data/index.js';
-import { dateOf, isFinished, MATCH_DURATION_MS, ts } from './engine.js';
+import { dateOf, isFinished, MATCH_DURATION_MS, parseScore, ts } from './engine.js';
 
 export const STANDINGS_LEAGUES = ['PL', 'PD', 'SA', 'BL', 'FL', 'UCL'];
 
@@ -29,13 +29,6 @@ function seasonRange(season) {
   if (!matched) return null;
   const startYear = Number(matched[1]);
   return { start: `${startYear}-07-01`, end: `${startYear + 1}-06-30` };
-}
-
-function parseScore(sc) {
-  if (typeof sc !== 'string') return null;
-  const parts = sc.split('-').map(s => parseInt(s.trim(), 10));
-  if (parts.length !== 2 || parts.some(n => !Number.isFinite(n))) return null;
-  return { h: parts[0], a: parts[1] };
 }
 
 function ensureRow(map, teamId) {

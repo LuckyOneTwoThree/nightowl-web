@@ -43,6 +43,20 @@ export function parseMin(t) {
   return Number.isFinite(hh) && Number.isFinite(mm) ? hh * 60 + mm : NaN;
 }
 
+/** 共享比分解析：接受 "2-1" / "2 - 1" / "2:1" 与 [2, 1]；非法返回 null */
+export function parseScore(sc) {
+  if (Array.isArray(sc) && sc.length === 2) {
+    const h = Number(sc[0]);
+    const a = Number(sc[1]);
+    if (Number.isInteger(h) && Number.isInteger(a) && h >= 0 && a >= 0) return { h, a };
+    return null;
+  }
+  if (typeof sc !== 'string') return null;
+  const matched = sc.trim().match(/^(\d+)\s*[-:]\s*(\d+)$/);
+  if (!matched) return null;
+  return { h: Number(matched[1]), a: Number(matched[2]) };
+}
+
 export function dateOf(t) {
   const matched = String(t ?? '').match(/^(\d{4}-\d{2}-\d{2})(?:T|$)/);
   return matched ? matched[1] : '';
