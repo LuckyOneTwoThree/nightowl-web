@@ -69,6 +69,38 @@ console.log('一、比赛命令构建');
   const now = Date.UTC(2026, 9, 21, 4, 0);
   const ordered = buildMatchCommands(fixtures, now);
   ok('★ 未来比赛排在同队旧赛果前面', ordered[0]?.action?.matchId === 'PD-1-RMA-RSO', ordered[0]?.action?.matchId);
+
+  const tbdFixtures = [
+    {
+      id: 'PL-TBD-ARS-EVE',
+      l: 'PL',
+      r: 12,
+      t: '2026-11-22T04:00',
+      tbd: true,
+      st: 'sched',
+      h: 'ARS',
+      a: 'EVE',
+      sc: null
+    },
+    {
+      id: 'PL-LIVE-LIV-CHE',
+      l: 'PL',
+      r: 12,
+      t: '2026-11-22T04:00',
+      tbd: false,
+      st: 'sched',
+      h: 'LIV',
+      a: 'CHE',
+      sc: null
+    }
+  ];
+  const tbdNow = Date.UTC(2026, 10, 22, 4, 30) - 8 * 3600000;
+  const tbdItems = buildMatchCommands(tbdFixtures, tbdNow);
+  const tbdItem = tbdItems.find(x => x.id === 'match:PL-TBD-ARS-EVE');
+  ok('★ tbd 副标题显示时间待定', tbdItem?.subtitle.includes('时间待定'), tbdItem?.subtitle);
+  ok('★ tbd 副标题不含占位时间', !String(tbdItem?.subtitle).includes('04:00'), tbdItem?.subtitle);
+  ok('★ tbd 关键词不含占位日期', !tbdItem?.keywords.includes('2026-11-22'), JSON.stringify(tbdItem?.keywords));
+  ok('★ tbd 不被当作进行中排最前', tbdItems[0]?.id === 'match:PL-LIVE-LIV-CHE', tbdItems[0]?.id);
 }
 
 /* ================================================================== */

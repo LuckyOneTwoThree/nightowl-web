@@ -86,8 +86,8 @@ export function buildMatchCommands(fixtures = [], nowTs = Date.now()) {
     const tb = ts(b.t);
     const da = Number.isFinite(ta) ? ta - nowTs : Infinity;
     const db = Number.isFinite(tb) ? tb - nowTs : Infinity;
-    const ongoingA = a.st === 'sched' && da <= 0 && da > -2 * 3600000;
-    const ongoingB = b.st === 'sched' && db <= 0 && db > -2 * 3600000;
+    const ongoingA = a.st === 'sched' && !a.tbd && da <= 0 && da > -2 * 3600000;
+    const ongoingB = b.st === 'sched' && !b.tbd && db <= 0 && db > -2 * 3600000;
     const bucketA = ongoingA ? -1 : da >= 0 ? 0 : 1;
     const bucketB = ongoingB ? -1 : db >= 0 ? 0 : 1;
     if (bucketA !== bucketB) return bucketA - bucketB;
@@ -98,7 +98,9 @@ export function buildMatchCommands(fixtures = [], nowTs = Date.now()) {
     id: `match:${m.id}`,
     kind: '比赛',
     title: `${teamName(m.h)} vs ${teamName(m.a)}`,
-    subtitle: `${leagueName(m.l)} · ${datePart(m.t)} ${hm(m.t)}`,
+    subtitle: m.tbd
+      ? `${leagueName(m.l)} · 时间待定`
+      : `${leagueName(m.l)} · ${datePart(m.t)} ${hm(m.t)}`,
     keywords: [
       teamName(m.h),
       teamName(m.a),
@@ -107,7 +109,7 @@ export function buildMatchCommands(fixtures = [], nowTs = Date.now()) {
       m.l,
       leagueName(m.l),
       m.id,
-      datePart(m.t)
+      ...(m.tbd ? ['时间待定', '待定'] : [datePart(m.t)])
     ],
     action: { type: 'match', matchId: m.id }
   }));
