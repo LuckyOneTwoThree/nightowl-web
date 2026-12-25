@@ -410,6 +410,20 @@ console.log('六·二、最近值得补看');
   ok('★ 关闭防剧透时恢复 0-0 过滤与「场面开放」',
     !zzNoSpoiler.some(p => p.m.id === 'PL-1-ARS-COV') &&
       zzNoSpoiler.some(p => p.m.id === 'PL-1-MCI-LIV' && p.reason === '场面开放'));
+
+  // ft 完赛口径 + 传入 matches/nowTs 的合成数据集
+  const ftReplayList = [
+    { id: 'FT-R1', l: 'PL', r: 1, t: '2026-11-01T20:00', st: 'ft', sc: '3-2', h: 'AAA', a: 'BBB' }
+  ];
+  const ftPicks = rankReplayPicks(
+    ftReplayList,
+    E.ts('2026-11-02T12:00'),
+    { followedTeams: ['AAA'], followedLeagues: ['PL'], spoilerFree: false },
+    3
+  );
+  ok('★ rankReplayPicks 接受 ft 完赛场次并使用传入 matches/nowTs',
+    ftPicks.length === 1 && ftPicks[0].m.id === 'FT-R1' && ftPicks[0].followed === true,
+    JSON.stringify(ftPicks.map(p => ({ id: p.m.id, followed: p.followed }))));
 }
 
 console.log('');
