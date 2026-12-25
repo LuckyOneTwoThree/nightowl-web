@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getFixtures, setFixtures, storylines, teamName } from './data/index.js';
-import { countdown as engineCountdown, ts, MATCH_DURATION_MS, sleepTier, mondayOfWall, nightOf } from './core/engine.js';
+import { countdown as engineCountdown, ts, MATCH_DURATION_MS, sleepTier, mondayOfWall, nightOf, owlDay } from './core/engine.js';
 import { hm, humanCountdownShort } from './core/format.js';
 import { STANDINGS_LEAGUES } from './core/standings.js';
 import { loadPrefs, loadPrefsUpdatedAt, savePrefs } from './lib/prefs-storage.js';
@@ -835,7 +835,7 @@ export default function App() {
     for (const id of radarState.cutInIds || []) {
       const m = byId.get(id);
       if (!m) continue;
-      const fireKey = `${night}|${id}|cutin`;
+      const fireKey = `${owlDay(m.t) || night}|${id}|cutin`;
       if (existingFired.has(fireKey)) continue;
       const plan = planSecondHalfCutIn(m, sleepProfile, now);
       if (plan.eligible && now >= plan.alarmAt - 60000 && now <= plan.cutInAt) {
@@ -858,7 +858,7 @@ export default function App() {
     for (const id of targets) {
       const m = byId.get(id);
       if (!m) continue;
-      const radarKey = `${night}|${id}|radar`;
+      const radarKey = `${owlDay(m.t) || night}|${id}|radar`;
       if (existingFired.has(radarKey)) continue;
       if (isRadarWindowExpired(m, now)) {
         expiredUpdates.push({ id, radarKey });
