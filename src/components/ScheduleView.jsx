@@ -84,8 +84,11 @@ export default function ScheduleView({
   // biome-ignore lint/correctness/useExhaustiveDependencies: 日期切换后把选中按钮滚进视野；body 只碰 ref，这两个值是触发器
   useEffect(() => {
     if (activeBtnRef.current) {
+      const reduceMotion =
+        typeof window !== 'undefined' &&
+        window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
       activeBtnRef.current.scrollIntoView({
-        behavior: 'smooth',
+        behavior: reduceMotion ? 'auto' : 'smooth',
         inline: 'center',
         block: 'nearest'
       });

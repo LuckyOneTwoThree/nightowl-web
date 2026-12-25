@@ -54,6 +54,7 @@ const MatchRow = memo(function MatchRow({
   const homeFollowed = followedTeams.includes(m.h);
   const awayFollowed = followedTeams.includes(m.a);
   const scoreShown = m.st === 'done' && (!spoilerFree || revealed);
+  const scoreHidden = m.st === 'done' && shouldHideScore(spoilerFree, revealed);
   const winner = scoreShown ? parseWinner(m.sc) : null;
   const watchHint =
     m.st === 'done' && shouldHideScore(spoilerFree, revealed)
@@ -86,19 +87,20 @@ const MatchRow = memo(function MatchRow({
     ) : null);
 
   return (
-    <div
-      role="button"
-      tabIndex={0}
-      onClick={() => onSelect(m.id)}
-      onKeyDown={e => {
-        if (e.key === 'Enter' || e.key === ' ') {
-          e.preventDefault();
-          onSelect(m.id);
-        }
-      }}
-      aria-current={active ? 'true' : undefined}
-      className={`relative w-full cursor-pointer select-none overflow-hidden rounded-lg py-2 pr-3 pl-3.5 text-left transition-all duration-150 focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none ${rowBg}`}
-    >
+    <div className="relative w-full">
+      <div
+        role="button"
+        tabIndex={0}
+        onClick={() => onSelect(m.id)}
+        onKeyDown={e => {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            onSelect(m.id);
+          }
+        }}
+        aria-current={active ? 'true' : undefined}
+        className={`w-full cursor-pointer select-none overflow-hidden rounded-lg py-2 pr-3 pl-3.5 text-left transition-all duration-150 focus-visible:ring-2 focus-visible:ring-accent/60 focus-visible:outline-none ${rowBg}`}
+      >
       {/* 联赛身份条 */}
       <span
         className="absolute left-0 top-1.5 bottom-1.5 w-0.5 rounded-full"
@@ -144,7 +146,7 @@ const MatchRow = memo(function MatchRow({
                 <IndexTag value={index} />
               ) : scoreShown ? (
                 <span className="text-2xs text-text-faint">终场</span>
-              ) : (
+              ) : scoreHidden ? null : (
                 <ScoreText
                   match={m}
                   stalePending={state === 'ended_pending' && !!now && Date.now() - (ts(m.t) + MATCH_DURATION_MS) > 24 * 3600000}
@@ -234,6 +236,19 @@ const MatchRow = memo(function MatchRow({
           </div>
         </div>
       </div>
+      </div>
+      {scoreHidden && (
+        <div className="absolute right-3 top-2">
+          <ScoreText
+            match={m}
+            stalePending={state === 'ended_pending' && !!now && Date.now() - (ts(m.t) + MATCH_DURATION_MS) > 24 * 3600000}
+            state={state}
+            revealed={revealed}
+            spoilerFree={spoilerFree}
+            onReveal={() => onReveal?.(m.id)}
+          />
+        </div>
+      )}
     </div>
   );
 });
