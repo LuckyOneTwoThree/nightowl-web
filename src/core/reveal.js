@@ -82,7 +82,7 @@ export const WATCH_HINT_LEVEL = Object.freeze({
  * 1/2/3 球一律不返回提示，避免用户从分档反推总进球区间。
  */
 export function completedWatchHint(match, _ev = null) {
-  if (!match || match.st !== 'done' || typeof match.sc !== 'string') return null;
+  if (!match || !isFinished(match) || typeof match.sc !== 'string') return null;
   const parsed = match.sc.trim().match(/^(\d+)\s*[-:]\s*(\d+)$/);
   if (!parsed) return null;
 

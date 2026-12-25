@@ -136,6 +136,8 @@ console.log('三、防剧透观赛热度提示');
 
   const sched = completedWatchHint({ st: 'sched', sc: null });
   ok('未完赛不返回热度提示', sched === null);
+  const ftHint = completedWatchHint({ st: 'ft', sc: '4-0' });
+  ok('★ ft 场次同样返回观赛热度提示', ftHint?.level === WATCH_HINT_LEVEL.HIGH, JSON.stringify(ftHint));
 
   const texts = [h00, h40, h31].map(x => `${x.label}|${x.shortLabel}`).join(' ');
   ok('★ 提示文案不泄露比分数字、胜负或主客队',

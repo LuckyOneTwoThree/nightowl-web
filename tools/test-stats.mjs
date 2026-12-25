@@ -179,6 +179,22 @@ console.log('七、严格防剧透：先开球、后终场的赛果不能提前�
   );
 }
 
+console.log('');
+console.log('八、ft 口径与 done 一致（isFinished 双认）');
+{
+  const ftFixtures = [
+    { id: 'FT-1', l: 'PL', r: 1, t: '2026-08-01T20:00', st: 'ft', h: 'A', a: 'B', sc: '2-1' },
+    { id: 'FT-2', l: 'PL', r: 2, t: '2026-08-08T20:00', st: 'ft', h: 'A', a: 'C', sc: '0-0' },
+    { id: 'FT-3', l: 'PL', r: 3, t: '2026-08-15T20:00', st: 'ft', h: 'A', a: 'B', sc: '1-0' },
+    { id: 'FT-CUR', l: 'PL', r: 4, t: '2026-08-22T20:00', st: 'sched', h: 'A', a: 'B' }
+  ];
+  const cur = ftFixtures[3];
+  const ftStats = computeMatchStats(cur, ftFixtures);
+  ok('★ ft 场次计入近况', ftStats.home.form.length === 3, `实际 ${ftStats.home.form.length}`);
+  ok('★ ft 场次计入赛季统计', ftStats.home.season.played === 3, `实际 ${ftStats.home.season.played}`);
+  ok('★ ft 场次计入历史交锋', ftStats.h2h.summary.total === 2, `实际 ${ftStats.h2h.summary.total}`);
+}
+
 console.log('────────────────────────────────────────────────────');
 console.log(`通过 ${pass} 项，失败 ${fail} 项`);
 if (fail > 0) {

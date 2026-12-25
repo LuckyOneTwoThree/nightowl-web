@@ -6,7 +6,7 @@
  * 「继续看」= 已看，当晚不再提示。
  */
 
-import { owlDay } from './engine.js';
+import { isFinished, owlDay } from './engine.js';
 import { stopLossAt } from './sleep.js';
 
 export const STOP_LOSS_SNOOZE_MS = 15 * 60 * 1000;
@@ -44,7 +44,7 @@ export function stopLossNightKey(match) {
  */
 export function shouldStopLossPrompt(match, profile, now = Date.now(), state = null) {
   const night = stopLossNightKey(match);
-  if (!night || match.st === 'done' || match.tbd) return null;
+  if (!night || isFinished(match) || match.tbd) return null;
 
   const ledger = stopLossAt(match.t, profile);
   if (!ledger?.ready || !ledger.profile?.enabled) return null;

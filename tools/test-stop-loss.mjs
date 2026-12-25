@@ -44,6 +44,8 @@ ok('到达止损点提示', shouldStopLossPrompt(match, profile, at, null)?.nigh
 ok('比赛结束后不提示', shouldStopLossPrompt(match, profile, end + 1, null) === null);
 ok('已完赛不提示',
   shouldStopLossPrompt({ ...match, st: 'done' }, profile, at, null) === null);
+ok('★ ft 完赛同样不提示',
+  shouldStopLossPrompt({ ...match, st: 'ft' }, profile, at, null) === null);
 ok('tbd 不提示',
   shouldStopLossPrompt({ ...match, tbd: true }, profile, at, null) === null);
 ok('未启用档案不提示',

@@ -11,7 +11,7 @@
  * 统计「上游缺分」，这边解释单场，两个数字必须能对上。
  */
 
-import { MATCH_DURATION_MS, ts } from './engine.js';
+import { isFinished, MATCH_DURATION_MS, ts } from './engine.js';
 
 /** 超过这个时长仍无比分 → 判定为「上游未提供」，提示用户别再等 */
 export const MISSING_AFTER_MS = 24 * 3600000;
@@ -37,7 +37,7 @@ export function matchDataState(match, nowTs = Date.now()) {
   if (match.tbd) return DATA_STATE.TBD;
 
   const hasScore = typeof match.sc === 'string' && /^\d+-\d+$/.test(match.sc);
-  if (match.st === 'done') return hasScore ? DATA_STATE.OK : DATA_STATE.MISSING;
+  if (isFinished(match)) return hasScore ? DATA_STATE.OK : DATA_STATE.MISSING;
   if (match.st === 'pp') return DATA_STATE.POSTPONED;
   if (hasScore) return DATA_STATE.OK; // 极端情况：状态未同步但比分已在
 

@@ -53,6 +53,8 @@ console.log('一、状态判定');
   ok('延期 → postponed', matchDataState(m({ st: 'pp' }), NOW) === DATA_STATE.POSTPONED);
   ok('状态未同步但已有比分 → 仍算已同步', matchDataState(m({ sc: '1-1' }), NOW) === DATA_STATE.OK);
   ok('没有比赛 → none', matchDataState(null, NOW) === DATA_STATE.NONE);
+  ok('★ ft 且有比分 → 已同步', matchDataState(m({ st: 'ft', sc: '2-1' }), NOW) === DATA_STATE.OK);
+  ok('★ ft 且无比分 → 上游未提供', matchDataState(m({ st: 'ft' }), NOW) === DATA_STATE.MISSING);
 }
 
 {

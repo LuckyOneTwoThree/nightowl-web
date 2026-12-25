@@ -10,7 +10,7 @@
  *     绝不在账单里泄露赛果胜负或总进球数！
  */
 
-import { parseMin, tierOf } from './engine.js';
+import { isFinished, parseMin, tierOf } from './engine.js';
 import { clampTimestamp } from './sync-clock.js';
 
 export const DIARY_VERSION = 1;
@@ -313,7 +313,7 @@ export function buildSeasonReport(diaryOrEntries, fixtures = [], prefs = {}, rev
       }
     }
 
-    const parsedScore = m.st === 'done' ? parseMatchScore(m.sc) : null;
+    const parsedScore = isFinished(m) ? parseMatchScore(m.sc) : null;
 
     if (!canInspectScore) {
       maskedBySpoilerCount += 1;

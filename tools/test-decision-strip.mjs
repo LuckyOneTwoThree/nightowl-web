@@ -205,6 +205,15 @@ const noSpoilerFree = decisionStrip({
   now: NOW
 });
 ok('关闭防剧透 → 结果可见', noSpoilerFree.resultHidden === false);
+const ftHidden = decisionStrip({
+  match: match({ id: 'FT1', st: 'ft', sc: '1-0', t: at(2, '21:00') }),
+  index: 20,
+  prefs: sleepOn,
+  now: NOW,
+  spoilerFree: true,
+  revealed: false
+});
+ok('★ ft 完赛未揭晓同样隐藏结果', ftHidden.resultHidden === true);
 
 console.log('');
 console.log('六、量与纯度');

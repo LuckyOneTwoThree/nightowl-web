@@ -453,7 +453,7 @@ export function rankReplayPicks(matches, nowTs, prefs, limit = 3, opts = {}) {
 
   const picks = [];
   for (const m of matches || []) {
-    if (!m || m.st !== 'done' || !m.sc) continue;
+    if (!m || !E.isFinished(m) || !m.sc) continue;
     const kick = E.ts(m.t);
     if (!Number.isFinite(kick)) continue;
     const age = nowTs - kick;

@@ -192,4 +192,16 @@ check('buildSeasonReport parses string scores from real fixtures snapshot and cl
   assert.ok(clamped.deleted.f2 <= now + 5 * 60 * 1000);
 });
 
+check('buildSeasonReport treats ft as finished', () => {
+  const fixtures = [
+    { id: 'ft1', h: 'ARS', a: 'MCI', t: '2026-11-15T04:00', st: 'ft', sc: '3-2' }
+  ];
+  let diary = upsertDiaryEntry(null, { matchId: 'ft1', mode: 'replay', stamp: 'epic' }, 1000);
+  const report = buildSeasonReport(diary, fixtures, { spoilerFree: false, followedTeams: ['ARS'] }, []);
+  assert.equal(report.outcomeSummary.inspectedCount, 1);
+  assert.equal(report.outcomeSummary.worthItCount, 1);
+  const ars = report.teamRecords.find(r => r.teamId === 'ARS');
+  assert.equal(ars.w, 1);
+});
+
 console.log(`[test:diary] ${passed} passed`);
