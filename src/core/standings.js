@@ -215,15 +215,15 @@ export function computeStandings(league, allFixtures = null, opts = {}) {
     // 不能在旧比赛视图里提前出现。联赛赛制无加时，120min 是保守完赛近似。
     if (kick + MATCH_DURATION_MS > asOfTs) continue;
 
+    const score = parseScore(match.sc);
+    if (!score) continue;
+
     // 防剧透排除放在所有「本会计入」过滤之后：excludedCount 只统计
     // 真正影响积分却被隐藏的场次，UI 的「已排除 N 场」才不说谎。
     if (excludeIds && excludeIds.has(match.id)) {
       excludedCount += 1;
       continue;
     }
-
-    const score = parseScore(match.sc);
-    if (!score) continue;
 
     doneCount += 1;
     if (lastResultAt == null || kick > lastResultAt) lastResultAt = kick;

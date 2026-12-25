@@ -101,6 +101,17 @@ ok(
   hiddenSched.excludedCount === 0 && hiddenSched.doneCount === 4,
   `实际 excluded=${hiddenSched.excludedCount} done=${hiddenSched.doneCount}`
 );
+// 非法比分场次本就不会计入，即使被 exclude 也不得虚增 excludedCount
+const badScoreFixtures = [
+  ...synthetic,
+  { id: 'BAD-SC', l: 'PL', r: 3, t: '2026-08-15T22:00', st: 'done', h: 'A', a: 'B', sc: 'x-y' }
+];
+const hiddenBadScore = computeStandings('PL', badScoreFixtures, { excludeIds: new Set(['BAD-SC']) });
+ok(
+  '★ 非法比分场次被排除时不虚增 excludedCount',
+  hiddenBadScore.excludedCount === 0 && hiddenBadScore.doneCount === 4,
+  `实际 excluded=${hiddenBadScore.excludedCount} done=${hiddenBadScore.doneCount}`
+);
 
 const historical = computeMatchStandings(synthetic[2], synthetic, {
   nowTs: ts('2026-08-08T22:00') + 1
