@@ -517,7 +517,8 @@ export function planPatches(merged, fixtures, conflicts = []) {
     }
 
     /* 状态 */
-    if (e.state === 'pp' && best.st !== 'pp') {
+    const hasDoneScore = best.st === 'done' && /^\d+-\d+$/.test(String(best.sc || ''));
+    if (e.state === 'pp' && best.st !== 'pp' && !hasDoneScore) {
       patch.st = 'pp';
       stats.pp++;
     } else if (e.state === 'done' && best.st !== 'done') {

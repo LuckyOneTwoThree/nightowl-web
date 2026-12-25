@@ -199,12 +199,12 @@ function mergeCluster(list, rank, key, conflicts) {
   // 留在 raw 里等于永远修不了本地那 26 场轮次错位。
   const roundPick = sorted.find(e => Number.isInteger(e.round) && e.round > 0) || null;
 
-  // 状态：改期优先；其次取有比分依据的状态
+  // 状态：有完整比分的完赛优先于延期（pp 不得覆盖已完赛）；其次改期；再次 live
   const postponed = sorted.some(e => e.state === 'pp');
   const live = sorted.some(e => e.state === 'live');
   let state;
-  if (postponed) state = 'pp';
-  else if (scorePick) state = 'done';
+  if (scorePick) state = 'done';
+  else if (postponed) state = 'pp';
   else if (live) state = 'live';
   else state = 'sched';
 

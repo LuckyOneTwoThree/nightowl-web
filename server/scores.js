@@ -495,8 +495,9 @@ export function planPatches(merged, fixtures, conflicts = []) {
       }
     }
 
-    /* 状态 */
-    if (e.state === 'pp' && best.st !== 'pp') {
+    /* 状态：已完赛且有完整比分时，pp 不得把它回退成延期 */
+    const hasDoneScore = best.st === 'done' && /^\d+-\d+$/.test(String(best.sc || ''));
+    if (e.state === 'pp' && best.st !== 'pp' && !hasDoneScore) {
       patch.st = 'pp';
       stats.pp++;
     } else if (e.state === 'done' && best.st !== 'done') {

@@ -1223,6 +1223,47 @@ console.log('二十四、★ 内置快照 rev 语义与原子写（P0-3）');
   }
 }
 
+/* ================================================================== */
+console.log('');
+console.log('二十五、★ pp 不得覆盖已完赛（P1-2）');
+{
+  const base = {
+    league: 'PL', homeId: 'ARS', awayId: 'CHE', kickoff: '2026-12-20T23:00',
+    kickoffTrusted: true, sources: ['espn']
+  };
+  const merged = mergeEvents([
+    { ...base, state: 'pp', source: 'espn', sources: ['espn'] },
+    {
+      ...base, state: 'done', homeScore: '2', awayScore: '1',
+      source: 'openfootball', scoreSource: 'openfootball', sources: ['openfootball']
+    }
+  ]);
+  ok('★ 同簇内 pp 与 done(带比分) 并存：合并状态取 done',
+    merged.merged[0]?.state === 'done' && merged.merged[0]?.homeScore === '2' && merged.merged[0]?.awayScore === '1',
+    JSON.stringify(merged.merged[0]));
+
+  const ppOnly = mergeEvents([{ ...base, state: 'pp', source: 'espn', sources: ['espn'] }]);
+  ok('只有 pp 时仍判延期', ppOnly.merged[0]?.state === 'pp', JSON.stringify(ppOnly.merged[0]));
+
+  const localDone = {
+    id: 'PL-20-ARS-CHE', l: 'PL', r: 20, t: '2026-12-20T23:00', st: 'done', sc: '2-1', h: 'ARS', a: 'CHE'
+  };
+  const r1 = planPatches([{ ...base, state: 'pp', source: 'espn', sources: ['espn'] }], [localDone]);
+  ok('★ 本地已完赛且有比分：pp 事件不得把 st 回退成 pp',
+    !r1.patches.get(localDone.id)?.st && r1.stats.pp === 0,
+    JSON.stringify([...r1.patches]));
+
+  const localSched = { ...localDone, st: 'sched', sc: undefined };
+  const r2 = planPatches([{ ...base, state: 'pp', source: 'espn', sources: ['espn'] }], [localSched]);
+  ok('本地未赛：pp 仍正常标记延期', r2.patches.get(localSched.id)?.st === 'pp' && r2.stats.pp === 1,
+    JSON.stringify([...r2.patches]));
+
+  const r3 = planPatches([{
+    ...base, state: 'done', homeScore: '2', awayScore: '1', source: 'espn', scoreSource: 'espn', sources: ['espn']
+  }], [localDone]);
+  ok('本地已完赛且比分一致：不产生多余补丁', r3.patches.size === 0, JSON.stringify([...r3.patches]));
+}
+
 console.log('');
 console.log('────────────────────────────────────────────────────');
 console.log(`通过 ${pass} 项，失败 ${fail} 项`);if (fail > 0) {

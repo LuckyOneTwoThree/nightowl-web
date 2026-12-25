@@ -164,8 +164,9 @@ function mergeCluster(list, rank, key, conflicts) {
   const postponed = sorted.some(e => e.state === 'pp');
   const live = sorted.some(e => e.state === 'live');
   let state;
-  if (postponed) state = 'pp';
-  else if (scorePick) state = 'done';
+  // 有完整比分的完赛优先于延期（pp 不得覆盖已完赛）
+  if (scorePick) state = 'done';
+  else if (postponed) state = 'pp';
   else if (live) state = 'live';
   else state = 'sched';
 
