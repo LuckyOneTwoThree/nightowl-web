@@ -10,6 +10,7 @@
 
 import {
   LINE_FAIL_DEMOTE_MS,
+  LINE_MEMORY_MAX_ATTEMPTS,
   LINE_MEMORY_TTL_MS,
   lineKey,
   lineMemoryFor,
@@ -71,6 +72,28 @@ console.log('二、记录');
   ok('成功时间不被失败覆盖', e.lastOkAt === NOW - 5000);
   ok('最近失败原因被记录', e.lastFailReason === 'HLS 致命错误');
   ok('入参不被修改', Object.keys({}).length === 0 && typeof mem === 'object');
+}
+
+console.log('');
+console.log('二·五、上限与失败原因清理');
+
+{
+  const a = line('A', 'https://a.com/1.m3u8');
+  const raw = { [lineKey(a)]: { attempts: 999999, successes: 999999, lastOkAt: NOW - 1000, lastFailAt: 0, lastFailReason: 'x' } };
+  const mem = normalizeLineMemory(raw, NOW);
+  ok('★ attempts/successes 归一化到上限', mem[lineKey(a)].attempts === LINE_MEMORY_MAX_ATTEMPTS && mem[lineKey(a)].successes === LINE_MEMORY_MAX_ATTEMPTS, JSON.stringify(mem[lineKey(a)]));
+
+  let m2 = recordLineAttempt({}, a, { ok: false, reason: '超时', now: NOW - 2000 });
+  m2 = recordLineAttempt(m2, a, { ok: true, now: NOW - 1000 });
+  ok('★ 成功后清空旧失败原因', m2[lineKey(a)].lastFailReason === '', JSON.stringify(m2[lineKey(a)]));
+  const info = lineMemoryFor(m2, a, NOW);
+  ok('★ 最近成功之后不再返回旧 failReason', info.failedRecently === false && info.failReason === '', JSON.stringify(info));
+
+  let m3 = {};
+  for (let i = 0; i < LINE_MEMORY_MAX_ATTEMPTS + 5; i++) {
+    m3 = recordLineAttempt(m3, a, { ok: true, now: NOW - 1000 });
+  }
+  ok('★ 长期运行 attempts 不超过上限', m3[lineKey(a)].attempts === LINE_MEMORY_MAX_ATTEMPTS && m3[lineKey(a)].successes === LINE_MEMORY_MAX_ATTEMPTS, JSON.stringify(m3[lineKey(a)]));
 }
 
 console.log('');

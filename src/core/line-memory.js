@@ -24,6 +24,8 @@ export const LINE_MEMORY_TTL_MS = 7 * 24 * 3600000;
 export const LINE_FAIL_DEMOTE_MS = 24 * 3600000;
 /** 记录条数上限，按最近使用淘汰（避免本地存储无限增长） */
 export const LINE_MEMORY_LIMIT = 80;
+/** 单条线路尝试次数上限，避免长期运行无限增长 */
+export const LINE_MEMORY_MAX_ATTEMPTS = 1000;
 
 /** 从线路对象取主机名；取不到返回空串（此时不参与记忆） */
 export function lineHost(line) {
@@ -70,9 +72,11 @@ export function normalizeLineMemory(raw, now = Date.now()) {
     const touched = Math.max(lastOkAt, lastFailAt);
     // 7 天没有任何尝试记录 → 衰减回默认（直接丢弃，等价于「没有记忆」）
     if (!touched || now - touched > LINE_MEMORY_TTL_MS) continue;
+    const attempts = Math.min(LINE_MEMORY_MAX_ATTEMPTS, Math.trunc(value.attempts));
+    const successes = Math.min(attempts, Math.trunc(value.successes));
     out[key] = {
-      attempts: Math.trunc(value.attempts),
-      successes: Math.trunc(value.successes),
+      attempts,
+      successes,
       lastOkAt,
       lastFailAt,
       lastFailReason: typeof value.lastFailReason === 'string' ? value.lastFailReason.slice(0, 40) : ''
@@ -87,12 +91,13 @@ export function recordLineAttempt(memory, line, { ok = false, reason = '', now =
   if (!key) return normalizeLineMemory(memory, now);
   const base = normalizeLineMemory(memory, now);
   const prev = base[key] || { attempts: 0, successes: 0, lastOkAt: 0, lastFailAt: 0, lastFailReason: '' };
+  const attempts = Math.min(LINE_MEMORY_MAX_ATTEMPTS, prev.attempts + 1);
   const next = {
-    attempts: prev.attempts + 1,
-    successes: prev.successes + (ok ? 1 : 0),
+    attempts,
+    successes: Math.min(attempts, prev.successes + (ok ? 1 : 0)),
     lastOkAt: ok ? now : prev.lastOkAt,
     lastFailAt: ok ? prev.lastFailAt : now,
-    lastFailReason: ok ? prev.lastFailReason : String(reason || '起播失败').slice(0, 40)
+    lastFailReason: ok ? '' : String(reason || '起播失败').slice(0, 40)
   };
 
   const merged = { ...base, [key]: next };
@@ -124,7 +129,7 @@ export function lineMemoryFor(memory, line, now = Date.now()) {
     rate: mem.attempts ? mem.successes / mem.attempts : 0,
     lastOkAt: mem.lastOkAt,
     failedRecently,
-    failReason: mem.lastFailReason
+    failReason: failedRecently ? mem.lastFailReason : ''
   };
 }
 
