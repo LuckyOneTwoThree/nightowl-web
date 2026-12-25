@@ -8,8 +8,8 @@
  */
 
 import http from 'node:http';
-import { createServer } from '../server/index.js';
-import { assertPublicDestination, createProxy, isPublicIp, isValidHost } from '../server/proxy.js';
+import { createServer, isPathInside } from '../server/index.js';
+import { allowedLocalOrigin, assertPublicDestination, createProxy, isPublicIp, isValidHost } from '../server/proxy.js';
 
 let pass = 0;
 let fail = 0;
@@ -480,6 +480,13 @@ console.log('七、端点来源防护与 plan.ics 缺省参数');
 
   ok('isPublicIp 拦截未压缩 IPv6 回环与映射地址',
     !isPublicIp('0:0:0:0:0:0:0:1') && !isPublicIp('0:0:0:0:0:ffff:127.0.0.1') && !isValidHost('localhost.'));
+
+  ok('★ IPv6 回环来源 http://[::1]:5173 被识别为允许来源',
+    allowedLocalOrigin({ headers: { origin: 'http://[::1]:5173' } }, rules) === 'http://[::1]:5173');
+  ok('★ 静态文件路径校验拒绝同前缀兄弟目录',
+    isPathInside('/tmp/dist', '/tmp/dist/index.html') &&
+      isPathInside('/tmp/dist', '/tmp/dist') &&
+      !isPathInside('/tmp/dist', '/tmp/dist-evil/index.html'));
 
   ok('★ isPublicIp 拦截 6to4 / Teredo / ORCHID / 文档 / NAT64 等 IPv6 保留段',
     !isPublicIp('2002:7f00:1::') &&

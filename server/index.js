@@ -11,7 +11,7 @@ import zlib from 'node:zlib';
 import { readFile, stat } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { dirname, resolve, join, extname, normalize } from 'node:path';
+import { dirname, resolve, join, extname, normalize, sep } from 'node:path';
 import { createProxy, loadRules, ProxyError, allowedLocalOrigin } from './proxy.js';
 import { CSP_POLICY } from '../electron/csp.cjs';
 import { syncScores, applyPatches, validateFixtures } from './scores.js';
@@ -128,6 +128,13 @@ function sendJSON(res, status, obj) {
   res.end(body);
 }
 
+/** 目标路径是否位于 base 目录内（含 base 本身，拒绝同前缀兄弟目录） */
+export function isPathInside(base, target) {
+  const b = resolve(base);
+  const t = resolve(target);
+  return t === b || t.startsWith(b + sep);
+}
+
 /** 静态文件；找不到则回落到 index.html（前端单页） */
 async function serveStatic(pathname, res) {
   if (!existsSync(DIST)) {
@@ -149,7 +156,7 @@ async function serveStatic(pathname, res) {
     return;
   }
   let filePath = join(DIST, rel);
-  if (!filePath.startsWith(DIST)) {
+  if (!isPathInside(DIST, filePath)) {
     sendJSON(res, 403, { error: '非法路径' });
     return;
   }

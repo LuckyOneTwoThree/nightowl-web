@@ -142,7 +142,7 @@ export async function assertPublicDestination(hostname, rules = {}, lookupFn = d
  * 返回值：允许时返回该来源串（用于回填 ACAO）；拒绝或无来源时返回 null。
  * 无 Origin 头（同源 GET / 非浏览器请求）不需要 CORS 头，也返回 null。
  */
-const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1']);
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 
 export function allowedLocalOrigin(req, rules) {
   const origin = req?.headers?.origin;
