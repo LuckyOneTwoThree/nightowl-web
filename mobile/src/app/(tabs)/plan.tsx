@@ -1,7 +1,9 @@
 import { useCallback, useMemo, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import * as Haptics from 'expo-haptics';
+import { File, Paths } from 'expo-file-system';
+import * as Sharing from 'expo-sharing';
 import {
   Ban,
   ChevronDown,
@@ -19,6 +21,8 @@ import { getFixtures, leagueName, teamName } from '@data/index.js';
 import { computeWeek } from '@core/owl.js';
 import { unrevealedTonightIds } from '@core/reveal.js';
 import { detectCrunchPeriods } from '@core/crunch.js';
+import { buildPlanIcs } from '@core/ics.js';
+import { normalizeSleepProfile, sleepProfileFromPrefs } from '@core/sleep.js';
 import { mondayOfWall, nightOf, owlDay, sleepTier, PRODUCT_PLAN_OPTS } from '@core/engine.js';
 import { hasAnyWeekOverride, normalizeWeekOverrides } from '@core/week-overrides.js';
 import { weekRiskBands, weekBestEmptyState } from '@core/week-risk.js';
@@ -156,6 +160,28 @@ export default function PlanScreen() {
     () => detectCrunchPeriods(prefs.followedTeams, getFixtures(), now) as CrunchReport,
     [prefs.followedTeams, now, rev]
   );
+
+  const handleExportPlanIcs = async () => {
+    try {
+      const sleepProfile =
+        prefs.sleepEnabled === true ? normalizeSleepProfile(sleepProfileFromPrefs(prefs)) : null;
+      const ics = buildPlanIcs(plan.best, sleepProfile, { now });
+      const file = new File(Paths.cache, `nightowl-plan-${start}.ics`);
+      if (!file.exists) file.create();
+      await file.write(ics);
+      if (await Sharing.isAvailableAsync()) {
+        await Sharing.shareAsync(file.uri, {
+          mimeType: 'text/calendar',
+          dialogTitle: '导出本周计划 ICS',
+        });
+      } else {
+        await Share.share({ title: '夜猫看台 · 本周精选计划', message: ics });
+      }
+      toast.success(`已生成 ${plan.best.length} 场周计划 ICS（不含比分）`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : '导出周计划 ICS 失败');
+    }
+  };
 
   /* 一周风险带：哪晚最重、到几点、是否越过睡眠底线。
      参照线用「起床时间 − 最低睡眠」，和 P0 的睡眠账本同源；没设作息时 core 会给默认值
@@ -516,7 +542,22 @@ export default function PlanScreen() {
         <SectionHeader
           title={`${weekWord}精选`}
           count={bestShown.length}
-          right={<Text style={styles.ratio}>{plan.best.length} / {PLAN_MAX_PICKS}</Text>}
+          right={
+            <View style={styles.headerRight}>
+              <Text style={styles.ratio}>{plan.best.length} / {PLAN_MAX_PICKS}</Text>
+              {showRisk && plan.best.length > 0 ? (
+                <Pressable
+                  onPress={() => void handleExportPlanIcs()}
+                  hitSlop={6}
+                  accessibilityRole="button"
+                  accessibilityLabel="导出本周计划 ICS"
+                  style={({ pressed }) => [styles.exportBtn, pressed && styles.pressed]}
+                >
+                  <Text style={styles.exportBtnText}>导出 ICS</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          }
         />
         {bestShown.length > 0 ? (
           <View style={styles.list}>
@@ -1006,6 +1047,18 @@ const styles = StyleSheet.create({
   hint: { color: colors.textFaint, fontSize: fontSize.xs, lineHeight: 17 },
   section: { gap: spacing.sm },
   ratio: { color: colors.textFaint, fontSize: fontSize.xs, fontVariant: ['tabular-nums'] },
+  headerRight: { flexDirection: 'row', alignItems: 'center', gap: spacing.sm },
+  exportBtn: {
+    minHeight: 32,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: withAlpha(colors.accent, 0.35),
+    backgroundColor: withAlpha(colors.accent, 0.08),
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  exportBtnText: { color: colors.accent, fontSize: fontSize.xs, fontWeight: weight.title },
   filterBar: {
     flexDirection: 'row',
     flexWrap: 'wrap',
