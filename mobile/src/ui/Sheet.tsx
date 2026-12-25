@@ -11,6 +11,8 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { X } from 'lucide-react-native';
 
+import { useReduceMotion } from '@/lib/useReduceMotion';
+
 import { durations } from './motion';
 
 import { colors, fontSize, radius, spacing, weight } from './theme';
@@ -27,9 +29,15 @@ export function Sheet({ visible, onClose, title, children, scroll = false }: Pro
   const insets = useSafeAreaInsets();
   const translateY = useRef(new Animated.Value(280)).current;
   const backdropOpacity = useRef(new Animated.Value(0)).current;
+  const reduceMotion = useReduceMotion();
 
   useEffect(() => {
     if (visible) {
+      if (reduceMotion) {
+        translateY.setValue(0);
+        backdropOpacity.setValue(1);
+        return;
+      }
       translateY.setValue(240);
       backdropOpacity.setValue(0);
       Animated.parallel([
@@ -47,7 +55,7 @@ export function Sheet({ visible, onClose, title, children, scroll = false }: Pro
         }),
       ]).start();
     }
-  }, [visible, backdropOpacity, translateY]);
+  }, [visible, backdropOpacity, translateY, reduceMotion]);
 
   return (
     <Modal

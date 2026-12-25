@@ -27,6 +27,7 @@ import { usePrefs } from '@/state/prefs';
 import { StopLossBanner } from '@/components/StopLossBanner';
 import { useStopLossPrompt } from '@/lib/useStopLoss';
 import { useNow } from '@/lib/useNow';
+import { useReduceMotion } from '@/lib/useReduceMotion';
 import { durations } from '@/ui/motion';
 import { colors, fontSize, radius, spacing, weight } from '@/ui/theme';
 import type { Match } from '@/types';
@@ -97,6 +98,7 @@ function PlayerView({
   const [hudVisible, setHudVisible] = useState(true);
   const [muted, setMuted] = useState(true);
   const hudOpacity = useRef(new Animated.Value(1)).current;
+  const reduceMotion = useReduceMotion();
   const attemptsRef = useRef(0);
   const mutedRef = useRef(true);
   const firstSourceRef = useRef(true);
@@ -109,12 +111,17 @@ function PlayerView({
   useKeepAwake();
 
   useEffect(() => {
+    const target = hudVisible || panelOpen ? 1 : 0;
+    if (reduceMotion) {
+      hudOpacity.setValue(target);
+      return;
+    }
     Animated.timing(hudOpacity, {
-      toValue: hudVisible || panelOpen ? 1 : 0,
+      toValue: target,
       duration: durations.base,
       useNativeDriver: true,
     }).start();
-  }, [hudVisible, panelOpen, hudOpacity]);
+  }, [hudVisible, panelOpen, hudOpacity, reduceMotion]);
 
   // biome-ignore lint/correctness/useExhaustiveDependencies: active.id 是切场触发器；换场后重新计时 HUD 自动隐藏
   useEffect(() => {

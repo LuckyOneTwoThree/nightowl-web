@@ -1,5 +1,7 @@
 import { LayoutAnimation, Platform, UIManager } from 'react-native';
 
+import { getReduceMotion } from './useReduceMotion';
+
 if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
   try {
     UIManager.setLayoutAnimationEnabledExperimental(true);
@@ -9,5 +11,6 @@ if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental
 }
 
 export function animateLayout() {
+  if (getReduceMotion()) return;
   LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
 }

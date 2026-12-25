@@ -3,6 +3,7 @@ import { Animated, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AlertCircle, CheckCircle2, Info } from 'lucide-react-native';
 
+import { useReduceMotion } from '@/lib/useReduceMotion';
 import { useToastStore, type ToastKind } from '@/state/toast';
 
 import { durations } from './motion';
@@ -32,21 +33,31 @@ export function ToastHost() {
   const insets = useSafeAreaInsets();
   const fade = useRef(new Animated.Value(0)).current;
   const rise = useRef(new Animated.Value(6)).current;
+  const reduceMotion = useReduceMotion();
   const id = current?.id;
 
   useEffect(() => {
     if (!id) return undefined;
     fade.stopAnimation();
     rise.stopAnimation();
-    fade.setValue(0);
-    rise.setValue(6);
-    Animated.parallel([
-      Animated.timing(fade, { toValue: 1, duration: durations.fast, useNativeDriver: true }),
-      Animated.timing(rise, { toValue: 0, duration: durations.fast, useNativeDriver: true }),
-    ]).start();
+    if (reduceMotion) {
+      fade.setValue(1);
+      rise.setValue(0);
+    } else {
+      fade.setValue(0);
+      rise.setValue(6);
+      Animated.parallel([
+        Animated.timing(fade, { toValue: 1, duration: durations.fast, useNativeDriver: true }),
+        Animated.timing(rise, { toValue: 0, duration: durations.fast, useNativeDriver: true }),
+      ]).start();
+    }
 
     const ttl = TONE[current?.kind ?? 'info'].ttl;
     const timer = setTimeout(() => {
+      if (reduceMotion) {
+        dismiss(id);
+        return;
+      }
       Animated.parallel([
         Animated.timing(fade, { toValue: 0, duration: durations.fast, useNativeDriver: true }),
         Animated.timing(rise, { toValue: 6, duration: durations.fast, useNativeDriver: true }),
@@ -54,7 +65,7 @@ export function ToastHost() {
     }, ttl);
 
     return () => clearTimeout(timer);
-  }, [id, current?.kind, fade, rise, dismiss]);
+  }, [id, current?.kind, fade, rise, dismiss, reduceMotion]);
 
   if (!current) return null;
   const tone = TONE[current.kind];

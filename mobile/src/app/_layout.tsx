@@ -46,7 +46,11 @@ export default function RootLayout() {
 
   if (!ready) return <View style={styles.boot} />;
 
-  return <AppShell />;
+  return (
+    <ErrorBoundary>
+      <AppShell />
+    </ErrorBoundary>
+  );
 }
 
 function AppShell() {
@@ -82,7 +86,6 @@ function AppShell() {
     <GestureHandlerRootView style={styles.root}>
       <SafeAreaProvider>
         <StatusBar style="light" />
-        <ErrorBoundary>
         <Stack
           screenOptions={{
             headerShown: false,
@@ -130,7 +133,6 @@ function AppShell() {
           onClose={digest.close}
         />
         <ToastHost />
-        </ErrorBoundary>
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );
