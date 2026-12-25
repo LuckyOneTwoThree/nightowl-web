@@ -223,7 +223,7 @@ export default function MorningDigest({
             )}
           </div>
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
-            {allRevealed ? (
+            {total === 0 ? null : allRevealed ? (
               <Meta>已全部揭晓</Meta>
             ) : (
               <Button
