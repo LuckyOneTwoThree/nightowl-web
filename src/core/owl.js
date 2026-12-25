@@ -627,7 +627,7 @@ export function upcomingForTeams(m, all = getFixtures(), limit = 4, nowTs = Date
         return !Number.isNaN(t) && t > floor;
       })
       .sort(byTs)
-      .slice(0, limit);
+      .slice(0, Math.max(0, Number.isFinite(limit) ? Math.trunc(limit) : 0));
   return { home: pickFor(m.h), away: pickFor(m.a) };
 }
 

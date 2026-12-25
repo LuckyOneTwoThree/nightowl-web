@@ -314,6 +314,8 @@ console.log('六、右栏模块区（后续赛程 / 同夜推荐）');
   ok('后续赛程只含已排期场次（非 tbd / sched）', allUp.every(x => !x.tbd && x.st === 'sched'));
   ok('每队不超过 4 场', up.home.length <= 4 && up.away.length <= 4);
   ok('每队场次均涉及该队', up.home.every(x => x.h === anchor.h || x.a === anchor.h));
+  const negUp = upcomingForTeams(anchor, fixtures, -1);
+  ok('★ 负 limit 返回空列表而非除最后一条外的全部', negUp.home.length === 0 && negUp.away.length === 0, `${negUp.home.length}/${negUp.away.length}`);
 
   // 同夜推荐
   const picks = sameNightPicks(anchor, prefs, 3, NOW);
