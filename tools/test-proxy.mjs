@@ -480,6 +480,32 @@ console.log('七、端点来源防护与 plan.ics 缺省参数');
 
   ok('isPublicIp 拦截未压缩 IPv6 回环与映射地址',
     !isPublicIp('0:0:0:0:0:0:0:1') && !isPublicIp('0:0:0:0:0:ffff:127.0.0.1') && !isValidHost('localhost.'));
+
+  ok('★ isPublicIp 拦截 6to4 / Teredo / ORCHID / 文档 / NAT64 等 IPv6 保留段',
+    !isPublicIp('2002:7f00:1::') &&
+      !isPublicIp('2001::1') &&
+      !isPublicIp('2001:10::1') &&
+      !isPublicIp('2001:20::1') &&
+      !isPublicIp('2001:2::1') &&
+      !isPublicIp('2001:db8::1') &&
+      !isPublicIp('3fff::1') &&
+      !isPublicIp('64:ff9b::7f00:1') &&
+      !isPublicIp('64:ff9b:1::1') &&
+      !isPublicIp('100::1') &&
+      !isPublicIp('::127.0.0.1') &&
+      isPublicIp('2606:4700:4700::1111') &&
+      isPublicIp('2001:4860:4860::8888'),
+    JSON.stringify({
+      sixToFour: isPublicIp('2002:7f00:1::'),
+      teredo: isPublicIp('2001::1'),
+      orchid: isPublicIp('2001:10::1'),
+      orchidV2: isPublicIp('2001:20::1'),
+      bench: isPublicIp('2001:2::1'),
+      doc: isPublicIp('2001:db8::1'),
+      nat64: isPublicIp('64:ff9b::7f00:1'),
+      discard: isPublicIp('100::1'),
+      public: isPublicIp('2606:4700:4700::1111')
+    }));
   srvIcs.close();
 }
 
