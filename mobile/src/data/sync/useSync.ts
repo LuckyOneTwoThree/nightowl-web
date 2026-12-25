@@ -102,6 +102,7 @@ export function useSyncOnLaunch() {
       needFull = false;
     }
 
+    let fullFailed = false;
     try {
       outcome = needFull ? await syncNow({ silent: true }) : await syncNow({ quick: true });
       // 失败/截断不写时间戳：否则一次弱网会把完整同步锁掉 24 小时，
@@ -115,10 +116,19 @@ export function useSyncOnLaunch() {
       ) {
         void AsyncStorage.setItem(FULL_SYNC_KEY, String(Date.now())).catch(() => {});
       }
+      if (
+        needFull &&
+        outcome &&
+        (outcome.status === 'failed' || outcome.status === 'partial_failure')
+      ) {
+        fullFailed = true;
+      }
     } catch {
-      // 快检失败仍可能靠副源完整补扫成功；继续检查积压。
+      // 快检失败仍可能靠副源完整补扫成功；完整同步失败则直接返回，避免弱网下连跑两次完整同步。
+      if (needFull) fullFailed = true;
     }
     if (outcome?.busy) return outcome;
+    if (fullFailed) return outcome;
 
     // 等持久化的补扫冷却读出来，避免每次冷启动都重扫同一批积压。
     await backfillMetaPromiseRef.current?.catch(() => {});
