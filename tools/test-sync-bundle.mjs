@@ -263,4 +263,39 @@ check('ts=0 视为未知：不击败对端未知、逐周 0 被过滤', () => {
   assert.deepEqual(perWeekZero.weekUpdatedAtByWeek, {});
 });
 
+check('prefsUpdatedAt 缺失为未知（null）且不覆盖对端显式时间戳；watchedAt 合并后保留', () => {
+  const now = 1_795_000_000_000;
+  const legacyLocal = buildSyncBundle({ prefs: { followedTeams: ['ARS'], weeklyBudget: 6 } }, now);
+  assert.equal(legacyLocal.prefsUpdatedAt, null);
+  const explicitRemote = buildSyncBundle(
+    { prefsUpdatedAt: now - 5000, prefs: { followedTeams: ['MCI'], weeklyBudget: 8 } },
+    now
+  );
+  const merged = mergeSyncBundles(legacyLocal, explicitRemote, now);
+  assert.equal(merged.prefsUpdatedAt, now - 5000);
+  assert.deepEqual(merged.prefs.followedTeams, ['MCI']);
+  assert.equal(merged.prefs.weeklyBudget, 8);
+
+  const local = buildSyncBundle(
+    {
+      watchLater: [
+        { id: 'w1', night: '2026-11-15', addedAt: now - 5000, status: 'watched', watchedAt: now - 100 }
+      ]
+    },
+    now
+  );
+  const remote = buildSyncBundle(
+    {
+      watchLater: [
+        { id: 'w1', night: '2026-11-15', addedAt: now - 5000, status: 'pending' }
+      ]
+    },
+    now
+  );
+  const qMerged = mergeSyncBundles(local, remote, now);
+  const w1 = qMerged.watchLater.find(x => x.id === 'w1');
+  assert.equal(w1.status, 'watched');
+  assert.equal(w1.watchedAt, now - 100);
+});
+
 console.log(`[test:sync-bundle] ${passed} passed`);

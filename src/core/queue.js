@@ -40,7 +40,11 @@ export function normalizeQueue(items, now = Date.now()) {
       id: item.id,
       night: typeof item.night === 'string' ? item.night : '',
       addedAt,
-      status: item.status
+      status: item.status,
+      watchedAt:
+        item.status === WATCH_LATER_STATUS.WATCHED
+          ? clampTimestamp(item.watchedAt, now, null)
+          : null
     });
     if (out.length >= WATCH_LATER_LIMIT) break;
   }
@@ -81,7 +85,8 @@ export function addToQueue(items, match, now = Date.now()) {
         id: match.id,
         night,
         addedAt: now,
-        status: WATCH_LATER_STATUS.PENDING
+        status: WATCH_LATER_STATUS.PENDING,
+        watchedAt: null
       }
     ]
   };
@@ -93,7 +98,7 @@ export function removeFromQueue(items, id, now = Date.now()) {
 
 export function markQueueWatched(items, id, now = Date.now()) {
   return normalizeQueue(items, now).map(item =>
-    item.id === id ? { ...item, status: WATCH_LATER_STATUS.WATCHED } : item
+    item.id === id ? { ...item, status: WATCH_LATER_STATUS.WATCHED, watchedAt: now } : item
   );
 }
 
@@ -151,6 +156,7 @@ export function toggleQueue(items, match, now = Date.now()) {
               ...item,
               status: WATCH_LATER_STATUS.PENDING,
               addedAt: now,
+              watchedAt: null,
               night: match.tbd ? '' : night || item.night
             }
           : item

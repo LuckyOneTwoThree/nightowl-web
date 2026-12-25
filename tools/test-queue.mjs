@@ -137,6 +137,14 @@ ok('TBD 公布正式开球时间后自动校准所属夜猫日',
   joinedAfterAnnounce[0].item.night);
 
 console.log('');
+console.log('五、已看时间');
+
+{
+  const watchedAt = markQueueWatched([{ id: 'W1', night: '2026-10-30', addedAt: now, status: 'pending' }], 'W1', now);
+  ok('标记已看时记录 watchedAt', watchedAt[0].watchedAt === now);
+}
+
+console.log('');
 console.log('────────────────────────────────────────────────────');
 if (fail) {
   console.log(`通过 ${pass} 项，失败 ${fail} 项`);
