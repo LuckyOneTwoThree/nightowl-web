@@ -317,6 +317,40 @@ console.log('五、并发闸门');
   ok('并发 12 个请求全部成功（未超上限被拒）', results.every(s => s === 200), JSON.stringify(results));
 }
 
+{
+  // 释放竞态：release 后同步 acquire 不能与队首同时占槽（active 不得超过 max）
+  const gate = createProxy({ proxy: { maxConcurrent: 1, queueTimeoutMs: 0 } }, { warn() {}, error() {} }).gate;
+  await gate.acquire();
+  const pB = gate.acquire();
+  ok('排队后 active=1 / queued=1', gate.active === 1 && gate.queued === 1, `active=${gate.active} queued=${gate.queued}`);
+  gate.release();
+  const pC = gate.acquire();
+  ok('★ release 后同步 acquire 不会抢占已移交的槽位（active 仍为 1）',
+    gate.active === 1 && gate.queued === 1, `active=${gate.active} queued=${gate.queued}`);
+  await pB;
+  ok('★ 队首被唤醒后 active 不超过 max', gate.active <= 1 && gate.active === 1, `active=${gate.active}`);
+  gate.release();
+  await pC;
+  ok('★ 第二个排队者接棒后 active 仍不超过 max', gate.active === 1 && gate.queued === 0,
+    `active=${gate.active} queued=${gate.queued}`);
+  gate.release();
+  ok('队列为空时 release 正常归还槽位', gate.active === 0, `active=${gate.active}`);
+
+  // 多槽位压力：任何时刻 active 都不得超过 max
+  const gate2 = createProxy({ proxy: { maxConcurrent: 2, queueTimeoutMs: 0 } }, { warn() {}, error() {} }).gate;
+  let peak = 0;
+  const tasks = Array.from({ length: 10 }, async () => {
+    await gate2.acquire();
+    peak = Math.max(peak, gate2.active);
+    await new Promise(r => setTimeout(r, 5));
+    peak = Math.max(peak, gate2.active);
+    gate2.release();
+  });
+  await Promise.all(tasks);
+  ok('★ 10 个并发任务下 active 峰值不超过 maxConcurrent=2', peak <= 2 && gate2.active === 0,
+    `peak=${peak} active=${gate2.active}`);
+}
+
 /* ================================================================== */
 console.log('');
 console.log('六、DNS 重绑定拦截与 304 条件请求透传');

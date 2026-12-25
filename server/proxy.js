@@ -190,15 +190,16 @@ function createSemaphore(max, queueTimeoutMs = 0) {
         }
         queue.push(entry);
       });
-      active++;
+      // 槽位由 release() 直接移交给队首，active 已包含该槽位，这里不能再自增
     },
     release() {
-      active--;
       const next = queue.shift();
       if (next) {
         if (next.timer) clearTimeout(next.timer);
         next.resolve();
+        return;
       }
+      if (active > 0) active--;
     },
     get active() {
       return active;
