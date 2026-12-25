@@ -136,7 +136,10 @@ console.log('四、事件去重与通知过滤');
   const ev = { clock: "61'", type: 'goal', side: 'h', text: 'Goal! Arsenal 2, Coventry 1.' };
   ok('同一事件 key 稳定', eventKey(ev) === eventKey({ ...ev }));
   ok('不同分钟 key 不同', eventKey(ev) !== eventKey({ ...ev, clock: "62'" }));
-  ok('不同事件 key 不同', eventKey(ev) !== eventKey({ ...ev, text: 'Goal! Arsenal 3, Coventry 1.' }));
+  ok('不同归属/类型 key 不同',
+    eventKey(ev) !== eventKey({ ...ev, side: 'a' }) && eventKey(ev) !== eventKey({ ...ev, type: 'red' }));
+  ok('★ 去重键不依赖原始文本（防剧透 DTO 已移除 text）',
+    eventKey(ev) === eventKey({ ...ev, text: 'Goal! Arsenal 3, Coventry 1.' }));
 
   ok('进球进入通知', shouldNotifyEvent({ type: 'goal' }));
   ok('红牌进入通知', shouldNotifyEvent({ type: 'red' }));
