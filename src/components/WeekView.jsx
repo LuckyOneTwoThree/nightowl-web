@@ -231,7 +231,8 @@ export default function WeekView({
   onToggleBlockNight,
   onResetWeekOverrides,
   revealed,
-  onReveal
+  onReveal,
+  dataRev = 0
 }) {
   const [expanded, setExpanded] = useState(false);
   const [activeTab, setActiveTab] = useState('best');
@@ -344,9 +345,10 @@ export default function WeekView({
 
   const budgetSlider = useBufferedRange(plan.budget, onBudgetChange);
   const minuteNow = Math.floor((now || Date.now()) / 60_000) * 60_000;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: dataRev 是数据热更新触发器；body 读 getFixtures()
   const crunchReport = useMemo(
     () => detectCrunchPeriods(prefs?.followedTeams || [], getFixtures(), minuteNow),
-    [prefs?.followedTeams, minuteNow]
+    [prefs?.followedTeams, minuteNow, dataRev]
   );
 
   const sleepProfileForIcs = useMemo(() => {

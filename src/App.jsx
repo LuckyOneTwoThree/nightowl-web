@@ -677,7 +677,7 @@ export default function App() {
               setTimeout(pollCompletion, 3000);
               return;
             }
-            await refreshData();
+            await refreshData({ fresh: true });
             await refreshHealth();
             return;
           }
@@ -702,7 +702,7 @@ export default function App() {
     if (outcome.payload?.fixtures?.length && setFixtures(outcome.payload.fixtures)) {
       bumpDataRev();
     } else if (outcome.status === 'updated' || outcome.status === 'partial_failure') {
-      refreshData();
+      refreshData({ fresh: true });
     }
   }, [refreshData, refreshHealth, bumpDataRev]);
 
@@ -1596,6 +1596,7 @@ export default function App() {
                   onResetWeekOverrides={handleResetWeekOverrides}
                   revealed={revealed}
                   onReveal={reveal}
+                  dataRev={dataRev}
                 />
               </Suspense>
             )}
@@ -1793,6 +1794,7 @@ export default function App() {
               onRerunOnboarding={rerunOnboarding}
               onReplaySplash={replaySplash}
               onDataRefresh={refreshData}
+              dataRev={dataRev}
               updateState={updateState}
               watchLater={watchLater}
               onRemoveWatchLater={removeWatchLater}

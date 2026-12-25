@@ -51,6 +51,7 @@ export default function SettingsDrawer({
   onRerunOnboarding,
   onReplaySplash,
   onDataRefresh,
+  dataRev = 0,
   updateState,
   onOpenUpdateModal,
   watchLater = [],
@@ -166,7 +167,7 @@ export default function SettingsDrawer({
 
       setSyncMsg({ ok: outcome.ok, degraded: !!outcome.degraded, text: outcome.text });
       if (outcome.ok && (outcome.status === 'updated' || outcome.status === 'partial_failure')) {
-        await onDataRefresh?.();
+        await onDataRefresh?.({ fresh: true });
       }
       await loadFreshness();
       refresh();
@@ -203,7 +204,7 @@ export default function SettingsDrawer({
     return `${Math.floor(h / 24)} 天前`;
   }, [lastSync, nowTs]);
 
-  // biome-ignore lint/correctness/useExhaustiveDependencies: fresh 是「数据已刷新」的触发器；body 读 getFixtures()
+  // biome-ignore lint/correctness/useExhaustiveDependencies: fresh/dataRev 是数据刷新触发器；body 读 getFixtures()
   const snapshotInfo = useMemo(() => {
     if (!open) return { count: '0', range: '—' };
     const list = getFixtures();
@@ -212,7 +213,7 @@ export default function SettingsDrawer({
       count: list.length.toLocaleString(),
       range: days.length ? `${days[0]} ~ ${days[days.length - 1]}` : '—'
     };
-  }, [open, fresh]);
+  }, [open, fresh, dataRev]);
 
   const patch = p => onPrefsChange({ ...prefs, ...p });
   const budgetSlider = useBufferedRange(prefs.weeklyBudget, v => patch({ weeklyBudget: v }));
