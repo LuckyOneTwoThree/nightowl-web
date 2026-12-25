@@ -1047,7 +1047,7 @@ export default function PlayerStage({
         if (ref.keys.has(key)) continue;
         ref.keys.add(key);
         if (!shouldNotifyEvent(ev)) continue;
-        const msg = liveEventNotification(match, liveSnapshot, ev);
+        const msg = liveEventNotification(match, liveSnapshot, ev, { spoilerFree, revealed });
         window.desktop.notify({
           ...msg,
           matchId: match.id,
@@ -1057,7 +1057,7 @@ export default function PlayerStage({
       }
 
       if (ref.state !== 'finished' && liveSnapshot.state === 'finished') {
-        const msg = fullTimeNotification(match, liveSnapshot);
+        const msg = fullTimeNotification(match, liveSnapshot, { spoilerFree, revealed });
         window.desktop.notify({
           ...msg,
           matchId: match.id,
