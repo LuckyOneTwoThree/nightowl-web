@@ -1194,6 +1194,18 @@ console.log('十二、引擎时间 helper 边界');
   }
   ok('★ engine 多入口对 null/undefined 入参不抛错', engineThrew === null, engineThrew ? String(engineThrew) : '');
   ok('engine 空入参返回空结果', E.pickToday(null).hero === null && E.knapsack(null, 4).length === 0 && E.knapsackLimited(null, 4).length === 0 && E.intervalSchedule(null).length === 0 && E.minefield(null).length === 0 && E.nextFocal(null) === null);
+
+  // pickToday 排序与 leagueBonus 6 联赛边界
+  const pLow = { id: 'PT-LOW', l: 'PL', r: 1, t: '2026-11-02T23:00', st: 'sched', h: 'AAA', a: 'BBB' };
+  const pHigh = { id: 'PT-HIGH', l: 'PL', r: 1, t: '2026-11-03T03:00', st: 'sched', h: 'CCC', a: 'DDD' };
+  const picked = E.pickToday([pHigh, pLow], {}, [], [], ['AAA'], ['PL']);
+  ok('★ pickToday 关注球队优先于非关注高消耗场次', picked.hero?.m.id === 'PT-LOW', picked.hero?.m.id);
+  const evLeague = E.evaluate(pLow, {}, [], [], [], ['PL']);
+  ok('关注联赛且已选 <6 时给 +8', E.leagueBonus(evLeague) === 8, String(E.leagueBonus(evLeague)));
+  const evAllSix = E.evaluate(pLow, {}, [], [], [], ['PL', 'PD', 'SA', 'BL', 'FL', 'UCL']);
+  ok('★ 已选 6 个关注联赛时 leagueBonus 为 0（铁律一）', E.leagueBonus(evAllSix) === 0, String(E.leagueBonus(evAllSix)));
+  const evNotFollowedLeague = E.evaluate({ ...pLow, l: 'PD' }, {}, [], [], [], ['PL']);
+  ok('非关注联赛不给 leagueBonus', E.leagueBonus(evNotFollowedLeague) === 0);
 }
 
 console.log('');
