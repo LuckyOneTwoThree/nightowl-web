@@ -605,14 +605,20 @@ export default function App() {
   const revealedRef = useRef(revealed);
   revealedRef.current = revealed;
 
-  const prevSpoilerFreeRef = useRef(prefs.spoilerFree);
-  useEffect(() => {
-    if (prevSpoilerFreeRef.current === prefs.spoilerFree) return;
-    prevSpoilerFreeRef.current = prefs.spoilerFree;
-    const cleared = saveRevealed([]);
-    revealedRef.current = cleared;
-    setRevealed(cleared);
-  }, [prefs.spoilerFree]);
+  // 仅在用户显式把防剧透从关切到开时清空揭晓记录；
+  // LAN 同步路径直接走 setPrefs，不会误清刚合并进来的 revealedIds。
+  const handleUserPrefsChange = useCallback(
+    (next, opts) => {
+      const wasSpoilerFree = prefsRef.current?.spoilerFree;
+      setPrefs(next, opts);
+      if (!wasSpoilerFree && next?.spoilerFree) {
+        const cleared = saveRevealed([]);
+        revealedRef.current = cleared;
+        setRevealed(cleared);
+      }
+    },
+    [setPrefs]
+  );
 
   const reveal = useCallback(id => {
     const next = new Set(revealedRef.current);
@@ -1513,7 +1519,7 @@ export default function App() {
             <Suspense fallback={null}>
               <MeView
                 prefs={prefs}
-                onPrefsChange={setPrefs}
+                onPrefsChange={handleUserPrefsChange}
                 now={clockTs}
                 watchLater={watchLater}
                 onRemoveWatchLater={removeWatchLater}
@@ -1601,7 +1607,7 @@ export default function App() {
                   filters={filters}
                   onFiltersChange={setFilters}
                   prefs={prefs}
-                  onPrefsChange={setPrefs}
+                  onPrefsChange={handleUserPrefsChange}
                   now={clockTs}
                   activeMatchId={activeMatchId}
                   onSelect={select}
@@ -1779,7 +1785,7 @@ export default function App() {
               open={settingsOpen}
               initialTab={settingsTab}
               prefs={prefs}
-              onPrefsChange={setPrefs}
+              onPrefsChange={handleUserPrefsChange}
               onClose={closeSettings}
               onOpenMeView={() => setView('me')}
               onManageTeams={openMyTeams}
@@ -1825,7 +1831,7 @@ export default function App() {
           <Onboarding
             open={onboardingVisible}
             prefs={prefs}
-            onPrefsChange={setPrefs}
+            onPrefsChange={handleUserPrefsChange}
             onClose={closeOnboarding}
           />
         </div>
