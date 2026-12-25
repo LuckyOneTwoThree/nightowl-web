@@ -22,6 +22,12 @@ export default function TeamPickerScreen() {
   const setPrefs = usePrefsStore(state => state.setPrefs);
   const [selected, setSelected] = useState(initialSelected);
 
+  const handleChange = (next: string[]) => {
+    setSelected(next);
+    // 选择即写入：Android 硬件返回/手势返回不会经过「完成」按钮，不能丢改动。
+    setPrefs({ followedTeams: next });
+  };
+
   const handleClose = () => {
     setPrefs({ followedTeams: selected });
     router.back();
@@ -42,7 +48,7 @@ export default function TeamPickerScreen() {
       <View style={styles.body}>
         <TeamPicker
           selected={selected}
-          onChange={setSelected}
+          onChange={handleChange}
         />
       </View>
       <View style={styles.footer}>
