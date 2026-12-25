@@ -47,7 +47,13 @@ export function normalizeQueue(items, now = Date.now()) {
           : null
     });
   }
-  return out.sort((a, b) => b.addedAt - a.addedAt).slice(0, WATCH_LATER_LIMIT);
+  const keep = new Set(
+    [...out]
+      .sort((a, b) => b.addedAt - a.addedAt)
+      .slice(0, WATCH_LATER_LIMIT)
+      .map(item => item.id)
+  );
+  return out.filter(item => keep.has(item.id));
 }
 
 /** 加入队列；重复加入幂等，满 10 条返回 full，不静默丢弃旧条目 */
