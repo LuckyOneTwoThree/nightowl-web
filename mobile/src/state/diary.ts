@@ -41,11 +41,11 @@ export const useDiaryStore = create<DiaryStore>()(
       diary: EMPTY_DIARY,
       upsertEntry: patch =>
         set(state => ({
-          diary: upsertDiaryEntry(state.diary, patch, Date.now()) as DiaryState,
+          diary: upsertDiaryEntry(state.diary ?? EMPTY_DIARY, patch, Date.now()) as DiaryState,
         })),
       removeEntry: matchId =>
         set(state => ({
-          diary: removeDiaryEntry(state.diary, matchId) as DiaryState,
+          diary: removeDiaryEntry(state.diary ?? EMPTY_DIARY, matchId) as DiaryState,
         })),
       importDiary: raw =>
         set({
@@ -56,6 +56,14 @@ export const useDiaryStore = create<DiaryStore>()(
       name: 'nightowl_diary_v1',
       storage: createJSONStorage(() => AsyncStorage),
       version: 1,
+      partialize: state => ({ diary: state.diary }),
+      merge: (persisted, current) => {
+        const raw = (persisted as { diary?: unknown } | undefined)?.diary;
+        return {
+          ...current,
+          diary: normalizeDiary(raw) as DiaryState,
+        };
+      },
     }
   )
 );
