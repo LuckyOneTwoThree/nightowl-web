@@ -27,6 +27,9 @@ import { isIP } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { rewritePlaylist, isPlaylistResponse, cacheControlFor } from './m3u8.js';
+import { isPrivateHost, isValidHost, isPublicIp } from '../src/core/net-guard.js';
+
+export { isPrivateHost, isValidHost, isPublicIp };
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -61,104 +64,9 @@ export function isHostAllowed(hostname, rules, sessionAllowed = null) {
 }
 
 /**
- * 内网 / 回环 / IP 字面量。
- *
- * 为什么要拒：`/api/live-sources` 会把抓取结果里的每个域名**自动**写进会话白名单，
- * 比赛中还会自动选中第一条直链起播 —— 等于「上游聚合站返回什么，本机代理就连什么」。
- * 如果聚合站被投毒或镜像被篡改，返回 `http://127.0.0.1:6379/`、
- * `http://192.168.1.1/`、`http://169.254.169.254/latest/meta-data/`，
- * 就成了一条**盲 SSRF**（响应拿不到，但足以探测内网、驱动 GET 型副作用）。
- *
- * 合法直播源都是公网域名，没有理由用 IP 字面量、localhost 或单标签内网名。
+ * 内网 / 回环 / IP 字面量判定已抽到 src/core/net-guard.js（line-probe 与代理共用）。
+ * 这里保留 re-export，既有调用方与测试无需改动。
  */
-export function isPrivateHost(h) {
-  if (typeof h !== 'string') return true;
-  const host = h.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.+$/, '').trim();
-  if (!host) return true;
-  // IPv4 字面量：无法可靠区分私网/公网，且合法源不用 IP，一律拒绝
-  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) return true;
-  // IPv6 字面量
-  if (host.includes(':')) return true;
-  if (host === 'localhost' || host.endsWith('.localhost')) return true;
-  if (host.endsWith('.local') || host.endsWith('.internal') || host.endsWith('.lan')) return true;
-  // 单标签主机名（router / intranet / metadata）只在私网里解析得到
-  if (!host.includes('.')) return true;
-  return false;
-}
-
-/**
- * 是否为合法主机名（防止把整段 URL 或路径塞进来，也挡掉内网地址）。
- *
- * `allowLoopback` 仅供测试/本地调试显式开启（rules.proxy.allowLoopbackHosts）。
- * 生产默认关闭 —— 这条默认值就是 SSRF 防护本身。
- */
-export function isValidHost(h, allowLoopback = false) {
-  if (typeof h !== 'string') return false;
-  const clean = h.trim().replace(/\.+$/, '');
-  if (!clean || clean.length > 253) return false;
-  if (!/^[a-z0-9.-]+$/i.test(clean) || clean.startsWith('.')) return false;
-  return allowLoopback ? true : !isPrivateHost(clean);
-}
-
-function normalizeIpv6(ip) {
-  try {
-    const parsed = new URL(`http://[${ip}]/`).hostname;
-    return parsed.startsWith('[') && parsed.endsWith(']') ? parsed.slice(1, -1) : parsed;
-  } catch {
-    return ip;
-  }
-}
-
-/**
- * 校验已解析的 IP 地址是否属于公网单播地址（防 DNS Rebinding / 域名指回内网）
- */
-export function isPublicIp(rawIp) {
-  if (typeof rawIp !== 'string') return false;
-  const rawClean = rawIp.trim().toLowerCase().replace(/^\[|\]$/g, '').split('%')[0];
-  const ver = isIP(rawClean);
-  const ip = ver === 6 ? normalizeIpv6(rawClean) : rawClean;
-  if (ver === 4) {
-    const parts = ip.split('.').map(Number);
-    const [a, b] = parts;
-    if (a === 0 || a === 10 || a === 127) return false;
-    if (a === 100 && b >= 64 && b <= 127) return false;
-    if (a === 169 && b === 254) return false;
-    if (a === 172 && b >= 16 && b <= 31) return false;
-    if (a === 192 && b === 0 && (parts[2] === 0 || parts[2] === 2)) return false;
-    if (a === 192 && b === 168) return false;
-    if (a === 198 && (b === 18 || b === 19)) return false;
-    if (a === 198 && b === 51 && parts[2] === 100) return false;
-    if (a === 203 && b === 0 && parts[2] === 113) return false;
-    if (a >= 224) return false;
-    return true;
-  }
-  if (ver === 6) {
-    if (ip === '::' || ip === '::1') return false;
-    if (ip.startsWith('::ffff:')) {
-      const tail = ip.slice('::ffff:'.length);
-      if (isIP(tail) === 4) return isPublicIp(tail);
-      const hex = tail.split(':');
-      if (hex.length === 2) {
-        const hi = parseInt(hex[0], 16);
-        const lo = parseInt(hex[1], 16);
-        if (Number.isFinite(hi) && Number.isFinite(lo)) {
-          return isPublicIp(`${(hi >> 8) & 255}.${hi & 255}.${(lo >> 8) & 255}.${lo & 255}`);
-        }
-      }
-      return false;
-    }
-    if (ip.startsWith('64:ff9b::') || ip.startsWith('64:ff9b:1::') || ip.startsWith('100::')) {
-      return false;
-    }
-    const firstHextet = parseInt(ip.split(':')[0] || '0', 16);
-    if ((firstHextet & 0xfe00) === 0xfc00) return false; // fc00::/7 ULA
-    if ((firstHextet & 0xffc0) === 0xfe80) return false; // fe80::/10 link-local
-    if ((firstHextet & 0xff00) === 0xff00) return false; // ff00::/8 multicast
-    if (ip.startsWith('2001:db8:') || ip.startsWith('2001:0db8:')) return false;
-    return true;
-  }
-  return false;
-}
 
 /**
  * 发起上游建连前校验域名解析出的 IP，拒绝私网 / 回环地址（DNS Rebinding 防护）。

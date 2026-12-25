@@ -14,9 +14,24 @@
  *   · 只返回探测结果，不改线路对象本身 —— 排序与标记由调用方决定，便于离线测试。
  */
 
+import { guardedFetch } from './net-guard.js';
+
 const DEFAULT_TIMEOUT_MS = 3000;
 const DEFAULT_CONCURRENCY = 8;
 const DEFAULT_TTL_MS = 60 * 1000;
+const DEFAULT_MAX_REDIRECTS = 5;
+
+function blockedResult(reason) {
+  return {
+    ok: false,
+    reason,
+    width: null,
+    height: null,
+    bitrateKbps: null,
+    qualityTier: null,
+    qualityLabel: null
+  };
+}
 
 const cache = new Map(); // url -> { at, ok, reason }
 
@@ -113,15 +128,27 @@ export function classifyQuality({ width = null, height = null, bitrateKbps = nul
   return { tier: 'sd', label: '标清' };
 }
 
-/** 探测单条直链；返回 { ok, reason, width, height, bitrateKbps, qualityTier, qualityLabel }，超时返回 ok:null */
-export async function probeLine(url, { timeoutMs = DEFAULT_TIMEOUT_MS, fetchFn = fetch } = {}) {
+/**
+ * 探测单条直链；返回 { ok, reason, width, height, bitrateKbps, qualityTier, qualityLabel }，超时返回 ok:null
+ *
+ * 安全边界：入口与每一跳重定向都校验协议 + 主机（拒绝 IP 字面量 / localhost / 内网名 / 单标签名），
+ * 并通过 resolveHost 对 DNS 解析结果做公网校验（Node 侧注入 assertPublicDestination）。
+ * 首分片 HEAD 同样走这套校验，避免第三方 m3u8 把本机变成盲 SSRF。
+ */
+export async function probeLine(
+  url,
+  { timeoutMs = DEFAULT_TIMEOUT_MS, fetchFn = fetch, resolveHost = null, maxRedirects = DEFAULT_MAX_REDIRECTS } = {}
+) {
   const ac = new AbortController();
   const timer = setTimeout(() => ac.abort(), timeoutMs);
   try {
-    const res = await fetchFn(url, {
-      headers: { 'User-Agent': 'Mozilla/5.0' },
-      signal: ac.signal
-    });
+    const got = await guardedFetch(
+      url,
+      { headers: { 'User-Agent': 'Mozilla/5.0' }, signal: ac.signal },
+      { fetchFn, resolveHost, maxRedirects }
+    );
+    if (!got.ok) return blockedResult(got.reason);
+    const res = got.res;
     // 索引必须读到内容才能确认是 HLS（只看状态码会把 200 的错误页当可用）
     const text = await res.text();
     await res.body?.cancel?.().catch(() => {});
@@ -139,7 +166,7 @@ export async function probeLine(url, { timeoutMs = DEFAULT_TIMEOUT_MS, fetchFn =
       };
     }
 
-    const meta = parseHlsMetadata(text, url);
+    const meta = parseHlsMetadata(text, got.finalUrl);
     let bitrateKbps = meta.bitrateKbps;
 
     // 单码率 Media Playlist 没写 BANDWIDTH：发一次轻量 HEAD 读取分片 Content-Length 估算码率
@@ -147,16 +174,19 @@ export async function probeLine(url, { timeoutMs = DEFAULT_TIMEOUT_MS, fetchFn =
       const headAc = new AbortController();
       const headTimer = setTimeout(() => headAc.abort(), Math.min(1500, timeoutMs));
       try {
-        const headRes = await fetchFn(meta.firstSegmentUrl, {
-          method: 'HEAD',
-          headers: { 'User-Agent': 'Mozilla/5.0' },
-          signal: headAc.signal
-        });
-        await headRes?.body?.cancel?.().catch(() => {});
-        if (headRes?.ok) {
-          const len = Number(headRes.headers?.get?.('content-length'));
-          if (Number.isFinite(len) && len > 0) {
-            bitrateKbps = Math.round((len * 8) / (meta.durationSec * 1000));
+        const headGot = await guardedFetch(
+          meta.firstSegmentUrl,
+          { method: 'HEAD', headers: { 'User-Agent': 'Mozilla/5.0' }, signal: headAc.signal },
+          { fetchFn, resolveHost, maxRedirects: Math.min(2, maxRedirects) }
+        );
+        if (headGot.ok) {
+          const headRes = headGot.res;
+          await headRes?.body?.cancel?.().catch(() => {});
+          if (headRes?.ok) {
+            const len = Number(headRes.headers?.get?.('content-length'));
+            if (Number.isFinite(len) && len > 0) {
+              bitrateKbps = Math.round((len * 8) / (meta.durationSec * 1000));
+            }
           }
         }
       } catch {
@@ -198,7 +228,15 @@ export async function probeLine(url, { timeoutMs = DEFAULT_TIMEOUT_MS, fetchFn =
  */
 export async function probeLines(
   urls,
-  { timeoutMs = DEFAULT_TIMEOUT_MS, concurrency = DEFAULT_CONCURRENCY, ttlMs = DEFAULT_TTL_MS, fetchFn = fetch, now = Date.now() } = {}
+  {
+    timeoutMs = DEFAULT_TIMEOUT_MS,
+    concurrency = DEFAULT_CONCURRENCY,
+    ttlMs = DEFAULT_TTL_MS,
+    fetchFn = fetch,
+    resolveHost = null,
+    maxRedirects = DEFAULT_MAX_REDIRECTS,
+    now = Date.now()
+  } = {}
 ) {
   const unique = [...new Set((urls || []).filter(u => typeof u === 'string' && u))];
   const out = new Map();
@@ -225,7 +263,7 @@ export async function probeLines(
   const workers = Array.from({ length: Math.min(concurrency, todo.length) }, async () => {
     while (cursor < todo.length) {
       const url = todo[cursor++];
-      const result = await probeLine(url, { timeoutMs, fetchFn });
+      const result = await probeLine(url, { timeoutMs, fetchFn, resolveHost, maxRedirects });
       out.set(url, result);
       if (result.ok !== null) {
         cache.set(url, { at: Date.now(), ...result });

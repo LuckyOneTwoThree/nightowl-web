@@ -11,6 +11,13 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve } from "node:path";
+import { assertPublicDestination } from "./proxy.js";
+import { guardedFetch } from "../src/core/net-guard.js";
+
+/** 探测第三方线路 / 保底频道前的公网校验（DNS 解析结果也必须是公网地址） */
+async function assertProbeHost(host) {
+  await assertPublicDestination(host, {});
+}
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, "..");
@@ -424,9 +431,15 @@ export async function probeChannels(force = false) {
       const ac = new AbortController();
       const timer = setTimeout(() => ac.abort(), 6000);
       try {
-        const r = await fetch(ch.url, { signal: ac.signal });
-        ok = r.ok;
-        await r.body?.cancel?.().catch(() => {});
+        const got = await guardedFetch(
+          ch.url,
+          { signal: ac.signal },
+          { resolveHost: assertProbeHost }
+        );
+        if (got.ok) {
+          ok = Boolean(got.res?.ok);
+          await got.res?.body?.cancel?.().catch(() => {});
+        }
       } catch {
         ok = false;
       } finally {
@@ -568,7 +581,11 @@ export async function getLiveSourcesForMatch({ matchId, h, a, date, t }) {
   let probeResults = new Map();
   try {
     probeResults = await Promise.race([
-      probeLines(probeTargets.map(l => l.url), { timeoutMs: 2500, concurrency: 8 }),
+      probeLines(probeTargets.map(l => l.url), {
+        timeoutMs: 2500,
+        concurrency: 8,
+        resolveHost: assertProbeHost
+      }),
       new Promise(resolve => setTimeout(() => resolve(new Map()), 5000))
     ]);
   } catch {

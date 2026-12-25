@@ -1,6 +1,6 @@
 {
   "_readme": "手机端数据管道是桌面端的手抄分支（存在有意差异）。本清单让差异可见：任一侧改动都会让 verify:pipeline 失败；确认两端仍等价后运行 npm run sync:pipeline -- --write 更新哈希。",
-  "generatedAt": "2026-12-24T09:36:40.819Z",
+  "generatedAt": "2026-12-25T02:26:36.354Z",
   "pairs": [
     {
       "desktop": "server/scores.js",
@@ -69,10 +69,10 @@
       "desktop": "server/scraper.js",
       "mobile": "mobile/src/data/scraper.js",
       "reason": "直播源抓取；手机不内置签名频道（TV_SPORTS_CHANNELS=[]）",
-      "desktopSha": "8910b98228190246a045c08ffa2b1708d20e47469d34c26e67159186fba03d40",
-      "mobileSha": "ff9433a9341821fa19d4a86caa36870ee32cf467aa76809beb0fbf2ec505ff5d",
-      "desktopLines": 632,
-      "mobileLines": 542
+      "desktopSha": "874c58adc7b35ebf00fe6a538fdb25aa1f69f18f017ecaea7bb15dda0681c225",
+      "mobileSha": "a843a2f42e92a065008ed4750578dba4a9ee5bdc016e7df7676deb29461adb01",
+      "desktopLines": 649,
+      "mobileLines": 544
     }
   ]
 }

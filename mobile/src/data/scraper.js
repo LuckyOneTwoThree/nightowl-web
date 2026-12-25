@@ -11,6 +11,7 @@
 import teamsData from '../shared/data/teams.json';
 import scraperAlias from '../shared/server/scraper-alias.json';
 import { probeLines } from '../shared/core/line-probe.js';
+import { guardedFetch } from '../shared/core/net-guard.js';
 
 // 带签名的央视/咪咕保底源不入移动端：它们含会话/IP 信息且必然过期，
 // 移动端用官方平台入口兜底。
@@ -339,9 +340,10 @@ export async function probeChannels(force = false) {
       try {
         const ac = new AbortController();
         const timer = setTimeout(() => ac.abort(), 6000);
-        const r = await fetch(ch.url, { signal: ac.signal });
+        const got = await guardedFetch(ch.url, { signal: ac.signal });
         clearTimeout(timer);
-        ok = r.ok;
+        ok = got.ok && Boolean(got.res?.ok);
+        if (got.ok) await got.res?.body?.cancel?.().catch(() => {});
       } catch {
         ok = false;
       }

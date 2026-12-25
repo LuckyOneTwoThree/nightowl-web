@@ -44,21 +44,21 @@ resetProbeCache();
 console.log('一、单条探测判据');
 {
   const ff = fakeFetch({
-    'https://a/good.m3u8': { status: 200, body: '#EXTM3U\n#EXTINF:6,\nseg.ts\n' },
-    'https://a/404.m3u8': { status: 404, body: 'not found' },
-    'https://a/html.m3u8': { status: 200, body: '<html>error page</html>' },
-    'https://a/slow.m3u8': 'TIMEOUT'
+    'https://live.example.com/good.m3u8': { status: 200, body: '#EXTM3U\n#EXTINF:6,\nseg.ts\n' },
+    'https://live.example.com/404.m3u8': { status: 404, body: 'not found' },
+    'https://live.example.com/html.m3u8': { status: 200, body: '<html>error page</html>' },
+    'https://live.example.com/slow.m3u8': 'TIMEOUT'
   });
-  const good = await probeLine('https://a/good.m3u8', { fetchFn: ff });
+  const good = await probeLine('https://live.example.com/good.m3u8', { fetchFn: ff });
   ok('★ HLS 索引 → 可用', good.ok === true, JSON.stringify(good));
 
-  const notFound = await probeLine('https://a/404.m3u8', { fetchFn: ff });
+  const notFound = await probeLine('https://live.example.com/404.m3u8', { fetchFn: ff });
   ok('★ HTTP 404 → 死链', notFound.ok === false && /404/.test(notFound.reason), JSON.stringify(notFound));
 
-  const html = await probeLine('https://a/html.m3u8', { fetchFn: ff });
+  const html = await probeLine('https://live.example.com/html.m3u8', { fetchFn: ff });
   ok('★ 200 但不是 HLS（错误页）→ 死链', html.ok === false && /HLS/.test(html.reason), JSON.stringify(html));
 
-  const slow = await probeLine('https://a/slow.m3u8', { fetchFn: ff });
+  const slow = await probeLine('https://live.example.com/slow.m3u8', { fetchFn: ff });
   ok('★ 超时 → 未知（不误判为死链）', slow.ok === null && slow.reason === 'timeout', JSON.stringify(slow));
 }
 
@@ -67,21 +67,21 @@ console.log('二、并发探测与缓存');
 {
   resetProbeCache();
   const ff = fakeFetch({
-    'https://a/1.m3u8': { status: 200, body: '#EXTM3U\n' },
-    'https://a/2.m3u8': { status: 403, body: 'forbidden' },
-    'https://a/3.m3u8': { status: 200, body: '#EXTM3U\n' }
+    'https://live.example.com/1.m3u8': { status: 200, body: '#EXTM3U\n' },
+    'https://live.example.com/2.m3u8': { status: 403, body: 'forbidden' },
+    'https://live.example.com/3.m3u8': { status: 200, body: '#EXTM3U\n' }
   });
-  const urls = ['https://a/1.m3u8', 'https://a/2.m3u8', 'https://a/3.m3u8'];
+  const urls = ['https://live.example.com/1.m3u8', 'https://live.example.com/2.m3u8', 'https://live.example.com/3.m3u8'];
   const r1 = await probeLines(urls, { fetchFn: ff });
   ok('★ 三条全部探测', r1.size === 3, `size=${r1.size}`);
-  ok('可用/死链判定正确', r1.get('https://a/1.m3u8').ok === true && r1.get('https://a/2.m3u8').ok === false);
+  ok('可用/死链判定正确', r1.get('https://live.example.com/1.m3u8').ok === true && r1.get('https://live.example.com/2.m3u8').ok === false);
 
   // 再次调用：命中的是缓存，故意传一个会抛错的 fetchFn 验证没真发请求
   const r2 = await probeLines(urls, { fetchFn: async () => { throw new Error('should not fetch'); } });
-  ok('★ 60s 内复用缓存，不重复探测', r2.size === 3 && r2.get('https://a/3.m3u8').ok === true);
+  ok('★ 60s 内复用缓存，不重复探测', r2.size === 3 && r2.get('https://live.example.com/3.m3u8').ok === true);
 
   resetProbeCache();
-  const dedup = await probeLines([...urls, 'https://a/1.m3u8'], { fetchFn: ff });
+  const dedup = await probeLines([...urls, 'https://live.example.com/1.m3u8'], { fetchFn: ff });
   ok('重复 URL 去重', dedup.size === 3, `size=${dedup.size}`);
 }
 
@@ -109,7 +109,7 @@ console.log('三、★ HLS 画质解析与 HEAD 码率估算');
 
   resetProbeCache();
   const singleFf = async (url, opts = {}) => {
-    if (opts.method === 'HEAD' && url === 'https://a/seg1.ts') {
+    if (opts.method === 'HEAD' && url === 'https://live.example.com/seg1.ts') {
       return {
         ok: true,
         status: 200,
@@ -125,9 +125,116 @@ console.log('三、★ HLS 画质解析与 HEAD 码率估算');
     };
   };
   // 1,500,000 bytes * 8 / (6.0 * 1000) = 2000 kbps -> 高清
-  const singleRes = await probeLine('https://a/single.m3u8', { fetchFn: singleFf });
+  const singleRes = await probeLine('https://live.example.com/single.m3u8', { fetchFn: singleFf });
   ok('★ 单码率通过 HEAD Content-Length 估算码率 (2000 kbps)', singleRes.ok === true && singleRes.bitrateKbps === 2000, JSON.stringify(singleRes));
   ok('2000 kbps 判定为高清', singleRes.qualityTier === 'hd' && singleRes.qualityLabel === '高清');
+}
+
+console.log('');
+console.log('四、★ SSRF 防护：私网 / 回环 / 重定向 / 首分片 / DNS');
+{
+  resetProbeCache();
+  let called = 0;
+  const shouldNotFetch = async () => {
+    called++;
+    throw new Error('should not fetch');
+  };
+
+  for (const [label, url] of [
+    ['IPv4 回环', 'http://127.0.0.1:8080/secret.m3u8'],
+    ['IPv4 私网', 'http://192.168.1.10/live.m3u8'],
+    ['云 metadata', 'http://169.254.169.254/latest/meta-data/'],
+    ['localhost', 'http://localhost/live.m3u8'],
+    ['.local 内网名', 'http://router.local/live.m3u8'],
+    ['.internal 内网名', 'http://api.internal/live.m3u8'],
+    ['单标签主机名', 'http://router/live.m3u8']
+  ]) {
+    const r = await probeLine(url, { fetchFn: shouldNotFetch });
+    ok(`★ 拒绝 ${label}（不发请求）`, r.ok === false && /内网|回环|拒绝/.test(r.reason || ''), JSON.stringify(r));
+  }
+  ok('被拒绝的目标一次 fetch 都没有发出', called === 0, `called=${called}`);
+
+  const badProto = await probeLine('file:///etc/passwd', { fetchFn: shouldNotFetch });
+  ok('拒绝非 http(s) 协议', badProto.ok === false && /协议/.test(badProto.reason || ''), JSON.stringify(badProto));
+
+  const dnsBlocked = await probeLine('https://rebind.example.com/live.m3u8', {
+    fetchFn: shouldNotFetch,
+    resolveHost: async () => {
+      throw new Error('域名解析到私网或回环地址，已拦截：rebind.example.com');
+    }
+  });
+  ok('★ DNS 解析到私网时拒绝（resolveHost 抛错）',
+    dnsBlocked.ok === false && /拦截/.test(dnsBlocked.reason || ''), JSON.stringify(dnsBlocked));
+
+  // 重定向到内网：只请求第一跳，第二跳被拦下
+  const redirectCalls = [];
+  const redirectFf = async (url) => {
+    redirectCalls.push(url);
+    if (url === 'https://cdn.example.com/start.m3u8') {
+      return {
+        ok: false,
+        status: 302,
+        headers: new Headers({ location: 'http://127.0.0.1:9000/secret.m3u8' }),
+        body: { cancel: async () => {} }
+      };
+    }
+    throw new Error('should not follow redirect to private host');
+  };
+  const redirected = await probeLine('https://cdn.example.com/start.m3u8', { fetchFn: redirectFf });
+  ok('★ 重定向到内网被拦截（不跟随）',
+    redirected.ok === false && /内网|回环|拒绝/.test(redirected.reason || '') && redirectCalls.length === 1,
+    JSON.stringify({ redirected, redirectCalls }));
+
+  // 重定向到公网：逐跳复核后正常探测
+  const publicRedirectCalls = [];
+  const publicRedirectFf = async (url) => {
+    publicRedirectCalls.push(url);
+    if (url === 'https://cdn.example.com/start.m3u8') {
+      return {
+        ok: false,
+        status: 302,
+        headers: new Headers({ location: 'https://cdn2.example.com/live.m3u8' }),
+        body: { cancel: async () => {} }
+      };
+    }
+    return {
+      ok: true,
+      status: 200,
+      text: async () => '#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=5000000,RESOLUTION=1920x1080\n1080.m3u8\n',
+      body: { cancel: async () => {} }
+    };
+  };
+  const publicRedirected = await probeLine('https://cdn.example.com/start.m3u8', { fetchFn: publicRedirectFf });
+  ok('重定向到公网：逐跳复核后正常探测',
+    publicRedirected.ok === true && publicRedirectCalls.length === 2, JSON.stringify(publicRedirected));
+
+  // m3u8 首分片指向内网：不得发 HEAD
+  const segCalls = [];
+  const privateSegFf = async (url, opts = {}) => {
+    segCalls.push({ url, method: opts.method || 'GET' });
+    return {
+      ok: true,
+      status: 200,
+      text: async () => '#EXTM3U\n#EXTINF:6.0,\nhttp://192.168.1.10/seg.ts\n',
+      body: { cancel: async () => {} }
+    };
+  };
+  const privateSeg = await probeLine('https://cdn.example.com/private-seg.m3u8', { fetchFn: privateSegFf });
+  ok('★ 首分片指向内网时不发 HEAD（线路索引本身仍可用）',
+    privateSeg.ok === true && privateSeg.bitrateKbps === null && segCalls.length === 1,
+    JSON.stringify({ privateSeg, segCalls }));
+
+  // probeLines 透传 resolveHost
+  resetProbeCache();
+  const linesDns = await probeLines(['https://rebind2.example.com/live.m3u8'], {
+    fetchFn: shouldNotFetch,
+    resolveHost: async () => {
+      throw new Error('域名解析到私网或回环地址，已拦截');
+    }
+  });
+  ok('probeLines 同样执行 DNS 公网校验',
+    linesDns.get('https://rebind2.example.com/live.m3u8')?.ok === false,
+    JSON.stringify([...linesDns]));
 }
 
 console.log('');
