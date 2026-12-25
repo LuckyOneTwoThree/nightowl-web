@@ -15,6 +15,16 @@ import type { Prefs } from '@/state/prefs';
 import { useWatchLaterStore } from '@/state/queue';
 
 const KEY = 'nightowl:stopLoss:v1';
+const MAX_NIGHTS = 14;
+
+function pruneStates(states: Record<string, NightState>): Record<string, NightState> {
+  const keys = Object.keys(states).sort();
+  if (keys.length <= MAX_NIGHTS) return states;
+  const kept = keys.slice(-MAX_NIGHTS);
+  const next: Record<string, NightState> = {};
+  for (const key of kept) next[key] = states[key];
+  return next;
+}
 
 type NightState = {
   status: string;
@@ -59,7 +69,7 @@ export function useStopLossPrompt(
   const markWatchLaterWatched = useWatchLaterStore(state => state.markWatched);
 
   const writeState = useCallback((night: string, state: NightState) => {
-    const next = { ...statesRef.current, [night]: state };
+    const next = pruneStates({ ...statesRef.current, [night]: state });
     statesRef.current = next;
     setStates(next);
     void AsyncStorage.setItem(KEY, JSON.stringify(next)).catch(() => {});
@@ -87,7 +97,11 @@ export function useStopLossPrompt(
       .then(raw => {
         if (!alive || !raw) return;
         const saved = JSON.parse(raw) as Record<string, NightState>;
-        if (saved && typeof saved === 'object') setStates(saved);
+        if (saved && typeof saved === 'object') {
+          const pruned = pruneStates(saved);
+          statesRef.current = pruned;
+          setStates(pruned);
+        }
       })
       .catch(() => {})
       .finally(() => {
