@@ -1697,6 +1697,7 @@ export default function App() {
                     recheckingId={recheckingMatchId}
                     recheckMsg={recheckMsg}
                     excludedIds={spoilerExcludedIds}
+                    revealed={activeMatch ? revealed.has(activeMatch.id) : false}
                     indexHint={INDEX_HINT}
                     isHeroMatch={!!tonight.hero && activeMatch?.id === tonight.hero.m.id}
                     onSelect={select}

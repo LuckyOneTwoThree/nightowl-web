@@ -81,6 +81,7 @@ export default function IntelPanel({
   onToggleCutIn = null,
   onToggleRadar = null,
   diaryEntry = null,
+  revealed = false,
   onSaveDiary = null,
   onRemoveDiary = null,
   onOpenSeasonReport = null
@@ -219,7 +220,9 @@ export default function IntelPanel({
               <NarrativeSection narrative={narrative} stories={stories} ev={ev} hideHeadline={isHeroMatch} fold />
               <IdentitySection match={match} identity={identity} fold />
             </div>
-            {onSaveDiary && (match.st === 'done' || match.st === 'live' || diaryEntry) && (
+            {onSaveDiary &&
+              !(match.st === 'done' && prefs.spoilerFree && !revealed) &&
+              (match.st === 'done' || match.st === 'live' || diaryEntry) && (
               <DiaryStampBar
                 compact
                 matchId={match.id}

@@ -795,7 +795,7 @@ export default function MatchScreen() {
             </Pressable>
           ) : null}
 
-          {finishedNow || liveNow || diaryEntry ? (
+          {!(finishedNow && !scoreVisible) && (finishedNow || liveNow || diaryEntry) ? (
             <DiaryStampCard
               matchId={match.id}
               entry={diaryEntry}

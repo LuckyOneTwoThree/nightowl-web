@@ -61,7 +61,7 @@ check('buildSeasonReport respects spoilerFree + revealedIds isolation', () => {
   diary = upsertDiaryEntry(diary, { matchId: 'f3', mode: 'replay', stamp: 'disaster' }, 3000);
   diary = upsertDiaryEntry(diary, { matchId: 'f4', mode: 'live', stamp: 'epic' }, 4000);
 
-  // spoilerFree=true, only f1 revealed -> f2 & f3 MUST be masked from outcome stats
+  // spoilerFree=true, only f1 revealed -> f2, f3 & f4(live) MUST be masked from outcome stats
   const maskedReport = buildSeasonReport(
     diary,
     sampleFixtures,
@@ -70,8 +70,8 @@ check('buildSeasonReport respects spoilerFree + revealedIds isolation', () => {
   );
   assert.equal(maskedReport.safeSummary.totalWatched, 4);
   assert.equal(maskedReport.safeSummary.lateNightCount, 2); // f1(S4) + f2(S3)
-  assert.equal(maskedReport.outcomeSummary.maskedBySpoilerCount, 2);
-  assert.equal(maskedReport.outcomeSummary.inspectedCount, 2); // f1(revealed) + f4(live)
+  assert.equal(maskedReport.outcomeSummary.maskedBySpoilerCount, 3);
+  assert.equal(maskedReport.outcomeSummary.inspectedCount, 1); // only f1(revealed)
   assert.equal(maskedReport.outcomeSummary.dullDrawCount, 0); // f2 masked!
 
   const arsMasked = maskedReport.teamRecords.find(r => r.teamId === 'ARS');
@@ -79,22 +79,48 @@ check('buildSeasonReport respects spoilerFree + revealedIds isolation', () => {
   assert.equal(arsMasked.decided, 1); // only f1 counted in W/D/L
   assert.equal(arsMasked.w, 1);
 
-  // Reveal all -> all 4 inspected, dullDraw=1, ARS W1 D1 L1
+  // Reveal f1-f3 -> f4(live) still masked; f1(3-2) is the only worthIt
   const fullReport = buildSeasonReport(
     diary,
     sampleFixtures,
     { spoilerFree: true, followedTeams: ['ARS'] },
     ['f1', 'f2', 'f3']
   );
-  assert.equal(fullReport.outcomeSummary.maskedBySpoilerCount, 0);
-  assert.equal(fullReport.outcomeSummary.inspectedCount, 4);
-  assert.equal(fullReport.outcomeSummary.worthItCount, 2); // f1(3-2), f4(2-2)
+  assert.equal(fullReport.outcomeSummary.maskedBySpoilerCount, 1);
+  assert.equal(fullReport.outcomeSummary.inspectedCount, 3);
+  assert.equal(fullReport.outcomeSummary.worthItCount, 1); // f1(3-2); f4(2-2) masked
   assert.equal(fullReport.outcomeSummary.dullDrawCount, 1); // f2(0-0)
   const arsFull = fullReport.teamRecords.find(r => r.teamId === 'ARS');
   assert.equal(arsFull.w, 1);
   assert.equal(arsFull.d, 1);
   assert.equal(arsFull.l, 1);
   assert.equal(arsFull.winRate, 33);
+});
+
+check('buildSeasonReport counts worthIt only for totalGoals >= 3 and masks live mode until revealed', () => {
+  const fixtures = [
+    { id: 'g1', h: 'ARS', a: 'MCI', t: '2026-11-15T04:00', st: 'done', sc: '1-1' },
+    { id: 'g2', h: 'ARS', a: 'CHE', t: '2026-11-16T04:00', st: 'done', sc: '2-2' },
+    { id: 'g3', h: 'ARS', a: 'LIV', t: '2026-11-17T04:00', st: 'done', sc: '3-2' },
+    { id: 'g4', h: 'ARS', a: 'TOT', t: '2026-11-18T04:00', st: 'done', sc: '0-0' }
+  ];
+  let diary = null;
+  for (const id of ['g1', 'g2', 'g3', 'g4']) {
+    diary = upsertDiaryEntry(diary, { matchId: id, mode: 'live', stamp: 'epic' }, 1000);
+  }
+  const masked = buildSeasonReport(diary, fixtures, { spoilerFree: true, followedTeams: ['ARS'] }, []);
+  assert.equal(masked.outcomeSummary.inspectedCount, 0);
+  assert.equal(masked.outcomeSummary.maskedBySpoilerCount, 4);
+
+  const full = buildSeasonReport(
+    diary,
+    fixtures,
+    { spoilerFree: true, followedTeams: ['ARS'] },
+    ['g1', 'g2', 'g3', 'g4']
+  );
+  assert.equal(full.outcomeSummary.inspectedCount, 4);
+  assert.equal(full.outcomeSummary.worthItCount, 2); // 2-2 (4 goals) + 3-2 (5 goals); 1-1 is not worthIt
+  assert.equal(full.outcomeSummary.dullDrawCount, 1); // 0-0
 });
 
 check('buildSeasonReport maps deterministic persona titles', () => {
@@ -123,14 +149,14 @@ check('buildSeasonReport parses string scores from real fixtures snapshot and cl
     { spoilerFree: true, followedTeams: ['ARS'] },
     ['f3']
   );
-  assert.equal(report.outcomeSummary.inspectedCount, 4);
-  assert.equal(report.outcomeSummary.worthItCount, 2);
-  assert.equal(report.outcomeSummary.dullDrawCount, 1);
+  assert.equal(report.outcomeSummary.inspectedCount, 1); // only f3 revealed
+  assert.equal(report.outcomeSummary.worthItCount, 0); // f3 is 2-0
+  assert.equal(report.outcomeSummary.dullDrawCount, 0);
   const ars = report.teamRecords.find(r => r.teamId === 'ARS');
-  assert.equal(ars.w, 1);
-  assert.equal(ars.d, 1);
+  assert.equal(ars.w, 0);
+  assert.equal(ars.d, 0);
   assert.equal(ars.l, 1);
-  assert.equal(ars.winRate, 33);
+  assert.equal(ars.winRate, 0);
 
   const clamped = normalizeDiary(
     {

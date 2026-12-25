@@ -6,7 +6,8 @@
  *
  * 隐私与防剧透守则：
  *   - 全部状态仅存本地；
- *   - spoilerFree=true 且尚未揭示的补看/半场场次，绝不在账单里泄露赛果胜负或总进球数！
+ *   - spoilerFree=true 且尚未揭示的场次（所有观赛模式，含 live），
+ *     绝不在账单里泄露赛果胜负或总进球数！
  */
 
 import { parseMin, tierOf } from './engine.js';
@@ -308,7 +309,7 @@ export function buildSeasonReport(diaryOrEntries, fixtures = [], prefs = {}, rev
       }
     }
 
-    const canInspectScore = !spoilerFree || revealedSet.has(entry.matchId) || entry.mode === 'live';
+    const canInspectScore = !spoilerFree || revealedSet.has(entry.matchId);
     const parsedScore = m.st === 'done' ? parseMatchScore(m.sc) : null;
 
     if (!canInspectScore) {
@@ -320,9 +321,10 @@ export function buildSeasonReport(diaryOrEntries, fixtures = [], prefs = {}, rev
     inspectedCount += 1;
     const [hg, ag] = parsedScore;
     const totalGoals = hg + ag;
-    const diff = Math.abs(hg - ag);
 
-    if (totalGoals >= 3 || (diff <= 1 && totalGoals >= 2)) {
+    // PRD FR-M4-02：血赚 = 总进球 ≥3 / 85'+ 绝杀 / 反转；本地账单只有终场比分，
+    // 事件级绝杀/反转无数据源，因此只按总进球 ≥3 判定（1-1、2-2 不算血赚）。
+    if (totalGoals >= 3) {
       worthItCount += 1;
     } else if (totalGoals === 0) {
       dullDrawCount += 1;
