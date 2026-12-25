@@ -228,6 +228,43 @@ console.log('五、未配置时的默认值不会退化成「立即拒绝」');
   server.close();
 }
 
+/* ================================================================== */
+console.log('');
+console.log('六、★ 客户端断开流式响应时中止上游请求（P2-4）');
+{
+  let upstreamClosed = false;
+  const streaming = http.createServer((req, res) => {
+    res.writeHead(200, { 'Content-Type': 'video/mp2t' });
+    res.flushHeaders();
+    const timer = setInterval(() => res.write(Buffer.alloc(64)), 100);
+    res.on('close', () => {
+      upstreamClosed = true;
+      clearInterval(timer);
+    });
+  });
+  await new Promise(r => streaming.listen(0, '127.0.0.1', r));
+  const streamingPort = streaming.address().port;
+
+  const { server, port, proxyUrl, health } = await makeProxy({ streamIdleTimeoutMs: 5000 });
+  const path = proxyUrl(`http://127.0.0.1:${streamingPort}/live/seg.ts`).replace(`http://127.0.0.1:${port}`, '');
+  await new Promise(resolve => {
+    const sock = net.connect(port, '127.0.0.1', () => {
+      sock.write(`GET ${path} HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: keep-alive\r\n\r\n`);
+    });
+    sock.once('data', () => {
+      sock.destroy();
+      resolve();
+    });
+    sock.on('error', () => resolve());
+  });
+  await sleep(600);
+  const h = await health();
+  ok('★ 客户端断开后上游连接被中止（ac.abort）', upstreamClosed === true);
+  ok('★ 客户端断开后并发槽位归还', h.activeRequests === 0, `active=${h.activeRequests}`);
+  server.close();
+  streaming.close();
+}
+
 console.log('────────────────────────────────────────────────────');
 console.log(`通过 ${pass} 项，失败 ${fail} 项`);
 if (fail > 0) {

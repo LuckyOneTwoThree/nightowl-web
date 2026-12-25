@@ -651,6 +651,7 @@ export function createProxy(rules = loadRules(), log = console, sessionAllowed =
       });
       res.on('close', () => {
         disarmIdle();
+        ac.abort();
         nodeStream.destroy();
         releaseOnce();
       });
