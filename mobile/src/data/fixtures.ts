@@ -92,10 +92,14 @@ export async function loadStoredFixtures(): Promise<{
     if (!setFixtures(merged)) {
       throw new Error('合并后的赛程数据不完整');
     }
-    useAppStore.getState().setMeta({
+    const parsedAt = meta?.updatedAt ? Date.parse(meta.updatedAt) : NaN;
+    const at = Number.isFinite(parsedAt) ? parsedAt : undefined;
+    // 冷启动 2.5s 超时后 AppShell 已用内置快照挂载；这里必须 bump rev，
+    // 否则 fixtures memo 不会重算，页面会一直停留在旧快照。
+    useAppStore.getState().bump({
       source: 'stored',
-      lastCheckedAt: meta?.updatedAt ? Date.parse(meta.updatedAt) : null,
-      lastSyncedAt: meta?.updatedAt ? Date.parse(meta.updatedAt) : null,
+      checkedAt: at,
+      syncedAt: at,
     });
     return { loaded: true, meta };
   } catch (error) {
