@@ -57,6 +57,17 @@ const espnAlias = JSON.parse(readFileSync(resolve(ROOT, 'server/espn-alias.json'
 }
 
 {
+  const scoped = buildNameIndex([
+    { id: 'AAA', en: 'United FC', league: 'PL' },
+    { id: 'BBB', en: 'United FC', league: 'PD' }
+  ]);
+  ok('★ 同名球队按联赛隔离解析（不跨联赛错配）',
+    resolveByName('United FC', 'PL', scoped) === 'AAA' &&
+      resolveByName('United FC', 'PD', scoped) === 'BBB' &&
+      resolveByName('United FC', 'SA', scoped) === null);
+}
+
+{
   // 同一联赛内，不同名字不得映射到同一支球队
   const dup = [];
   for (const [lg, map] of Object.entries(ofAlias.byLeague || {})) {
@@ -74,7 +85,7 @@ const espnAlias = JSON.parse(readFileSync(resolve(ROOT, 'server/espn-alias.json'
   const conflict = [];
   for (const [lg, map] of Object.entries(ofAlias.byLeague || {})) {
     for (const [name, id] of Object.entries(map)) {
-      const auto = nameIndex.get(normName(name));
+      const auto = nameIndex.get(lg)?.get(normName(name));
       if (auto && auto !== id) conflict.push(`${lg} "${name}"：别名表=${id} 但归一化命中=${auto}`);
     }
   }

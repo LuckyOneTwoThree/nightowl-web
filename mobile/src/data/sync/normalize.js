@@ -12,12 +12,16 @@ export function normName(s) {
     .replace(/[^a-z0-9\u4e00-\u9fa5]/g, '');
 }
 
-/** 从 teams.json 建「归一化英文名 → id」索引，供名称型数据源使用 */
+/** 从 teams.json 建「联赛 → 归一化英文名 → id」索引，供名称型数据源使用（按联赛隔离避免跨联赛同名错配） */
 export function buildNameIndex(teams) {
   const idx = new Map();
   for (const t of teams) {
     const k = normName(t.en);
-    if (k && !idx.has(k)) idx.set(k, t.id);
+    if (!k) continue;
+    const league = t.league || '';
+    if (!idx.has(league)) idx.set(league, new Map());
+    const leagueIdx = idx.get(league);
+    if (!leagueIdx.has(k)) leagueIdx.set(k, t.id);
   }
   return idx;
 }
@@ -45,7 +49,8 @@ export function resolveByName(name, league, nameIndex) {
   const k = normName(name);
   if (!k) return null;
 
-  if (nameIndex.has(k)) return nameIndex.get(k);
+  const leagueIdx = nameIndex?.get?.(league);
+  if (leagueIdx?.has?.(k)) return leagueIdx.get(k);
 
   const alias = loadOpenfootballAlias();
   const hit = alias?.byLeague?.[league]?.[String(name).trim()];
