@@ -649,7 +649,10 @@ export function createServer(rules = loadRules(), log = console, deps = {}) {
             isFollowed: followedTeams.includes(match.h) || followedTeams.includes(match.a),
             star: ev?.star || 0
           };
-          const dto = evaluateRadarSuspense(match, snapshot, context);
+          const radarSnapshot = snapshot
+            ? { ...snapshot, minute: snapshot.minute ?? snapshot.minuteLabel }
+            : snapshot;
+          const dto = evaluateRadarSuspense(match, radarSnapshot, context);
           sendJSON(res, 200, {
             ok: dto.verdict !== RADAR_VERDICT.UNAVAILABLE,
             ...dto

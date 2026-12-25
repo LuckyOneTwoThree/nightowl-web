@@ -480,6 +480,24 @@ console.log('六、HTTP API 端点集成（依赖注入，离线且不写盘）'
       ok('校验失败：不回传新 fixtures', !j.fixtures);
     }
   );
+
+  // 6. /api/radar 把 live.js 的 minuteLabel 正确映射到响应（P1-6）
+  await withServer(
+    {
+      resolveLive: async () => ({
+        state: 'live',
+        minuteLabel: "62'",
+        score: { h: 1, a: 0 },
+        events: []
+      })
+    },
+    async ({ port }) => {
+      const r = await fetch(`http://127.0.0.1:${port}/api/radar?matchId=${encodeURIComponent(target.id)}`);
+      const j = await r.json();
+      ok('★ /api/radar 响应 minuteLabel 来自 live.js DTO（不再恒为 null）',
+        r.status === 200 && j.minuteLabel === "62'", JSON.stringify(j));
+    }
+  );
 }
 
 /* ================================================================== */

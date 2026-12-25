@@ -74,30 +74,35 @@ check('evaluateRadarSuspense verdicts & strict anti-spoiler DTO sanitization', (
   const unavailable = evaluateRadarSuspense(m, { state: 'scheduled', score: { h: null, a: null } });
   assert.equal(unavailable.verdict, RADAR_VERDICT.UNAVAILABLE);
 
-  const garbage = evaluateRadarSuspense(m, { state: 'live', minute: "62'", score: { h: 4, a: 0 }, events: [] });
+  // 使用 server/live.js 真实 DTO 形状（minuteLabel），而非测试自造的 minute
+  const garbage = evaluateRadarSuspense(m, { state: 'live', minuteLabel: "62'", score: { h: 4, a: 0 }, events: [] });
   assert.equal(garbage.verdict, RADAR_VERDICT.GARBAGE_TIME);
+  assert.equal(garbage.minuteLabel, "62'");
   assert.deepEqual(Object.keys(garbage).sort(), ['matchId', 'minuteLabel', 'verdict']);
 
-  const dullDraw = evaluateRadarSuspense(m, { state: 'live', minute: "60'", score: { h: 0, a: 0 }, events: [] }, {});
+  const dullDraw = evaluateRadarSuspense(m, { state: 'live', minuteLabel: "60'", score: { h: 0, a: 0 }, events: [] }, {});
   assert.equal(dullDraw.verdict, RADAR_VERDICT.DULL_DRAW);
+  assert.equal(dullDraw.minuteLabel, "60'");
   assert.equal('score' in dullDraw, false);
   assert.equal('leadingSide' in dullDraw, false);
   assert.equal('goals' in dullDraw, false);
 
   const worthGoals = evaluateRadarSuspense(
     m,
-    { state: 'live', minute: "64'", score: { h: 2, a: 1 }, events: [{ type: 'goal', player: 'Messi' }] },
+    { state: 'live', minuteLabel: "64'", score: { h: 2, a: 1 }, events: [{ type: 'goal', player: 'Messi' }] },
     {}
   );
   assert.equal(worthGoals.verdict, RADAR_VERDICT.WORTH_WAKING);
+  assert.equal(worthGoals.minuteLabel, "64'");
   assert.equal(JSON.stringify(worthGoals).includes('Messi'), false);
 
   const worthTop00 = evaluateRadarSuspense(
     m,
-    { state: 'live', minute: "58'", score: { h: 0, a: 0 }, events: [] },
+    { state: 'live', minuteLabel: "58'", score: { h: 0, a: 0 }, events: [] },
     { isDerby: true }
   );
   assert.equal(worthTop00.verdict, RADAR_VERDICT.WORTH_WAKING);
+  assert.equal(worthTop00.minuteLabel, "58'");
 });
 
 check('radar time window check matches [55, 70] minutes after kickoff', () => {

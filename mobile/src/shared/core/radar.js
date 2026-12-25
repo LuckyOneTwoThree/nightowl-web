@@ -103,7 +103,9 @@ function hasKeyIncident(events) {
  */
 export function evaluateRadarSuspense(match, liveSnapshot, context = {}) {
   const matchId = match?.id || null;
-  const minuteLabel = typeof liveSnapshot?.minute === 'string' && liveSnapshot.minute.trim() ? liveSnapshot.minute.trim() : null;
+  // server/live.js 的 DTO 字段是 minuteLabel；兼容旧测试夹具的 minute
+  const rawMinute = liveSnapshot?.minute ?? liveSnapshot?.minuteLabel;
+  const minuteLabel = typeof rawMinute === 'string' && rawMinute.trim() ? rawMinute.trim() : null;
 
   if (
     !matchId ||
