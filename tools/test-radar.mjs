@@ -66,6 +66,14 @@ check('planSecondHalfCutIn rejects prime-time, tbd, done, and past-cutin', () =>
       .reason,
     'past-cutin'
   );
+  assert.equal(
+    planSecondHalfCutIn({ id: 'bad-now', t: '2026-11-15T04:00', st: 'sched' }, profile, NaN).reason,
+    'invalid-now'
+  );
+  assert.equal(
+    planSecondHalfCutIn({ id: 'null-now', t: '2026-11-15T04:00', st: 'sched' }, profile, null).reason,
+    'invalid-now'
+  );
 });
 
 check('evaluateRadarSuspense verdicts & strict anti-spoiler DTO sanitization', () => {

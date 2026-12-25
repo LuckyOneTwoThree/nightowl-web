@@ -33,6 +33,8 @@ ok('23:00 后关闭', isMorningDigestWindow(late, wake) === false);
 ok('08:00 的昨晚是 2026-10-30', morningDigestNight(morning) === '2026-10-30', morningDigestNight(morning));
 ok('凌晨 03:00 仍归当前夜猫日', morningDigestNight(ts('2026-10-31T03:00')) === '2026-10-30', morningDigestNight(ts('2026-10-31T03:00')));
 ok('非法起床时间不显示', isMorningDigestWindow(morning, '99:99') === false);
+ok('★ 非法 now 不产生 NaN 日期', morningDigestNight(undefined) === '' && morningDigestNight(NaN) === '' && morningDigestNight(null) === '', morningDigestNight(NaN));
+ok('★ 非法 now 不进入摘要窗口', isMorningDigestWindow(NaN, wake) === false && getMorningDigest(q2, [match, older], NaN, wake).canShow === false);
 
 console.log('');
 console.log('二、队列筛选');
