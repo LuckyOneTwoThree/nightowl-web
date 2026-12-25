@@ -77,4 +77,25 @@ await check('首次失败后重试在预算内成功', async () => {
   await close(srv);
 });
 
+await check('★ curl 兜底遇到 404 必须失败（--fail），不能把错误页当成功响应', async () => {
+  const srv = await listen((_req, res) => {
+    res.writeHead(404, { 'Content-Type': 'application/json' });
+    res.end('[]');
+  });
+  await assert.rejects(
+    fetchJSON(`http://127.0.0.1:${port(srv)}/x`, { viaCurl: true, timeoutMs: 3000, log: { warn() {} } })
+  );
+  await close(srv);
+});
+
+await check('curl 兜底正常 200 JSON 仍可解析', async () => {
+  const srv = await listen((_req, res) => {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify({ ok: true }));
+  });
+  const j = await fetchJSON(`http://127.0.0.1:${port(srv)}/x`, { viaCurl: true, timeoutMs: 3000, log: { warn() {} } });
+  assert.equal(j.ok, true);
+  await close(srv);
+});
+
 console.log(`[test:fetch-budget] ${passed} passed`);

@@ -136,7 +136,7 @@ export async function fetchJSON(url, { timeoutMs = 20000, retries = 3, baseDelay
     const { execFile } = await import('node:child_process');
     const sec = Math.max(1, Math.ceil(timeoutMs / 1000));
     const stdout = await new Promise((res, rej) => {
-      execFile('curl', ['-s', '--max-time', String(sec), '--compressed', url],
+      execFile('curl', ['-s', '--fail', '--max-time', String(sec), '--compressed', url],
         { maxBuffer: 64 * 1024 * 1024, timeout: Math.max(50, timeoutMs) }, (err, out) => (err ? rej(err) : res(out)));
     });
     return JSON.parse(stdout);
