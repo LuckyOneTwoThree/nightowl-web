@@ -51,6 +51,14 @@ console.log('一、今晚未揭晓集合');
   ok('object 形式揭晓集合', hasRevealed({ N1: true }, 'N1') && !hasRevealed({}, 'N1'));
   ok('array 形式揭晓集合', hasRevealed(['N1'], 'N1') && !hasRevealed([], 'N1'));
   ok('比分可见性：关防剧透或已揭晓', isScoreVisible(false, false) && isScoreVisible(true, true) && !isScoreVisible(true, false));
+  ok('★ isScoreVisible 传 Set/Array 不恒真（无 id 按未揭晓）',
+    isScoreVisible(true, new Set()) === false &&
+      isScoreVisible(true, new Set(['x'])) === false &&
+      isScoreVisible(true, ['x']) === false);
+  ok('★ isScoreVisible 传集合与 id 时按 hasRevealed 判定',
+    isScoreVisible(true, new Set(['x']), 'x') === true &&
+      isScoreVisible(true, new Set(['x']), 'y') === false &&
+      isScoreVisible(true, { x: true }, 'x') === true);
   const score = { h: 2, a: 1 };
   ok('★ 直播比分显示 helper 遵守防剧透',
     liveScoreForDisplay(score, true, false) === null &&

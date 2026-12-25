@@ -21,9 +21,16 @@ export function hasRevealed(revealed, id) {
   return !!revealed[id];
 }
 
-/** 比分是否允许显示：关掉防剧透，或该场已经揭晓 */
-export function isScoreVisible(spoilerFree, revealed) {
-  return !spoilerFree || !!revealed;
+/**
+ * 比分是否允许显示：关掉防剧透，或该场已经揭晓。
+ * revealed 可以是该场的布尔揭晓状态，也可以是 Set/Array/object 集合（此时需传 id）。
+ * 传集合但不传 id 时按「未揭晓」处理，避免把非空集合误当成恒真。
+ */
+export function isScoreVisible(spoilerFree, revealed, id) {
+  if (!spoilerFree) return true;
+  if (typeof revealed === 'boolean') return revealed;
+  if (id != null) return hasRevealed(revealed, id);
+  return false;
 }
 
 /**
