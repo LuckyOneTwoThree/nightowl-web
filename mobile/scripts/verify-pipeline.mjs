@@ -70,7 +70,7 @@ const PAIRS = [
   {
     desktop: 'server/scraper.js',
     mobile: 'mobile/src/data/scraper.js',
-    reason: '直播源抓取；手机不内置签名频道（TV_SPORTS_CHANNELS=[]）'
+    reason: '直播源抓取；手机不内置签名频道（getTvSportsChannels 返回空数组）'
   }
 ];
 

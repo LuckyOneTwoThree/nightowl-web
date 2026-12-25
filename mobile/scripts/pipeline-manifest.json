@@ -1,24 +1,24 @@
 {
   "_readme": "手机端数据管道是桌面端的手抄分支（存在有意差异）。本清单让差异可见：任一侧改动都会让 verify:pipeline 失败；确认两端仍等价后运行 npm run sync:pipeline -- --write 更新哈希。",
-  "generatedAt": "2026-12-25T02:28:57.223Z",
+  "generatedAt": "2026-12-25T05:08:40.538Z",
   "pairs": [
     {
       "desktop": "server/scores.js",
       "mobile": "mobile/src/data/sync/scores.js",
       "reason": "手机多 quickSyncTargets（72h 下拉快检）；共享函数应保持同口径",
-      "desktopSha": "b446984597f975e6a689e50a07adf34f791bc8422b9fe4b59b80e2d5298fdd8f",
-      "mobileSha": "e1822f73f199a0ea7d307020df2ac2da0f91efd469405852ddfec6c7e7939b04",
-      "desktopLines": 713,
+      "desktopSha": "5b5b540728bd1bfe88fc7b4bc392044321457610bda1ad36f86da641b2e2e9d0",
+      "mobileSha": "af73e9281946fc4a8024032573b71a7dd20221f489d2260fb35b2b12c7010a2e",
+      "desktopLines": 714,
       "mobileLines": 715
     },
     {
       "desktop": "server/sources/index.js",
       "mobile": "mobile/src/data/sync/sources.js",
       "reason": "端侧取数入口不同（桌面本地服务 / 手机直连 ESPN）",
-      "desktopSha": "37e0727eb87d309135b968a72e289e2357222fb085a9354d389a1ef7611d87b2",
-      "mobileSha": "a6d130aae5038836fcf23a97832d2eabbcabaceee5d274f9aca24ae6a93023a0",
-      "desktopLines": 274,
-      "mobileLines": 235
+      "desktopSha": "56c29c8870074ab95b20433750c5a0d92b6e5341795420dffe0dd1ac0448b693",
+      "mobileSha": "ec3ed155e6a7b9d4f3607291f1edf9465686496025aad6d8f636b3bc3aa268cb",
+      "desktopLines": 290,
+      "mobileLines": 252
     },
     {
       "desktop": "server/sources/espn.js",
@@ -42,19 +42,19 @@
       "desktop": "server/sources/normalize.js",
       "mobile": "mobile/src/data/sync/normalize.js",
       "reason": "桌面有 curl 兜底与事故背景注释，手机精简",
-      "desktopSha": "b39efc0175cf2639f45c8bc3ca8fa751fb2dbdba2612e868221f6bfe87f40cbf",
-      "mobileSha": "0dc9f81fb074004be6ec059d5b1eb6045ed4cc975bddb78b425004dfadeba2a1",
-      "desktopLines": 183,
-      "mobileLines": 112
+      "desktopSha": "c24a7e6542bd0a06b802ffeb7968d2e392718fac2cac8d09a67987c92fc6c588",
+      "mobileSha": "9bb3686a455a5475a6edda11eb93fe9a4a216e6de7e3546581b38276dba73dfa",
+      "desktopLines": 188,
+      "mobileLines": 117
     },
     {
       "desktop": "server/live.js",
       "mobile": "mobile/src/data/live.js",
       "reason": "实时比分解析；缓存介质不同（内存 / AsyncStorage）",
-      "desktopSha": "91fb714dcfd57d5a15237e669f053a27470c4f0b9afb58afb583eb91d128f12d",
-      "mobileSha": "66ea628f74f75952bc762e037a9f59aff2755a2f335142998f6da2a77f1d1d60",
-      "desktopLines": 314,
-      "mobileLines": 310
+      "desktopSha": "ea8904d951311446c7a3a115a1de13090b4435d5951296d03aa305f03b653c20",
+      "mobileSha": "966afa516fecbeef441899f92e0ddc3703523ccbf252ede070913915bc4c82b4",
+      "desktopLines": 313,
+      "mobileLines": 309
     },
     {
       "desktop": "server/highlights.js",
@@ -68,11 +68,11 @@
     {
       "desktop": "server/scraper.js",
       "mobile": "mobile/src/data/scraper.js",
-      "reason": "直播源抓取；手机不内置签名频道（TV_SPORTS_CHANNELS=[]）",
-      "desktopSha": "d1ff8542c24ea89b1c074935d64f96e63abd3801f70289c8d55413a88e909df7",
-      "mobileSha": "673733934092f85849fa004b91cf2d6e2ec04005afe6077a811c224e2c8cff07",
-      "desktopLines": 653,
-      "mobileLines": 548
+      "reason": "直播源抓取；手机不内置签名频道（getTvSportsChannels 返回空数组）",
+      "desktopSha": "68a7289a03fa21f816c4d5bf9f29b87abcea28a170def467df1cf4de488fb4db",
+      "mobileSha": "dd21b55c981736d683b8cd8d6c10462a8b00bec9f587851d58dc41ac16cd4d5f",
+      "desktopLines": 708,
+      "mobileLines": 551
     }
   ]
 }
