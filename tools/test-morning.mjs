@@ -34,13 +34,14 @@ ok('08:00 的昨晚是 2026-10-30', morningDigestNight(morning) === '2026-10-30'
 ok('凌晨 03:00 仍归当前夜猫日', morningDigestNight(ts('2026-10-31T03:00')) === '2026-10-30', morningDigestNight(ts('2026-10-31T03:00')));
 ok('非法起床时间不显示', isMorningDigestWindow(morning, '99:99') === false);
 ok('★ 非法 now 不产生 NaN 日期', morningDigestNight(undefined) === '' && morningDigestNight(NaN) === '' && morningDigestNight(null) === '', morningDigestNight(NaN));
-ok('★ 非法 now 不进入摘要窗口', isMorningDigestWindow(NaN, wake) === false && getMorningDigest(q2, [match, older], NaN, wake).canShow === false);
+ok('★ 非法 now 不进入摘要窗口', isMorningDigestWindow(NaN, wake) === false);
 
 console.log('');
 console.log('二、队列筛选');
 const q1 = addToQueue([], match, morning).queue;
 const q2 = addToQueue(q1, older, morning).queue;
 const digest = getMorningDigest(q2, [match, older], morning, wake);
+ok('★ 非法 now 的摘要不显示', getMorningDigest(q2, [match, older], NaN, wake).canShow === false);
 ok('只取昨晚加入的队列', digest.items.length === 1 && digest.items[0].match.id === match.id);
 ok('窗口外自动关闭', getMorningDigest(q2, [match, older], late, wake).canShow === false);
 ok('手动打开可忽略窗口', getMorningDigest(q2, [match, older], late, wake, { force: true }).canShow === true);
