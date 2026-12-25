@@ -15,7 +15,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
 import { planPatches, applyPatches, validateFixtures, ALLOWED_ST, activeSyncTargets, uclWeeklyTargets, seasonMonths, staleTbdMatches, autoBackfillDays } from '../server/scores.js';
-import { createServer, checkedPendingIds, pendingMatchIds, readJsonBody } from '../server/index.js';
+import { createServer, checkedPendingIds, pendingMatchIds, readJsonBody, STARTUP_SYNC_DELAY_MS } from '../server/index.js';
 import { mergeEvents, fetchAllEvents } from '../server/sources/index.js';
 import { parseRound } from '../server/sources/openfootball.js';
 import { loadRules } from '../server/proxy.js';
@@ -1570,6 +1570,15 @@ console.log('三十、★ readJsonBody 超限/超时先返回明确状态码（P
   } finally {
     await new Promise(r => server.close(r));
   }
+}
+
+/* ================================================================== */
+console.log('');
+console.log('三十一、★ 启动后台同步延迟与文档对齐（P2-5）');
+{
+  const doc = readFileSync(resolve(ROOT, 'docs/DEVELOPMENT.md'), 'utf8');
+  ok('★ 启动后台同步延迟为 3 秒', STARTUP_SYNC_DELAY_MS === 3000, String(STARTUP_SYNC_DELAY_MS));
+  ok('文档描述与实现一致（启动 3 秒后）', /启动 3 秒后/.test(doc));
 }
 
 console.log('');

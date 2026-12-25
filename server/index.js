@@ -278,6 +278,9 @@ function sendBodyError(res, req, err, { prefix = '解析请求体失败', extra 
   sendJSON(res, status, { error: `${prefix}：${err?.message || err}`, ...extra });
 }
 
+/** 启动后延迟多久跑首轮后台保鲜（与 docs/DEVELOPMENT.md 的「启动 3 秒后」保持一致） */
+export const STARTUP_SYNC_DELAY_MS = 3000;
+
 export function createServer(rules = loadRules(), log = console, deps = {}) {
   // 依赖注入：让集成测试可以用假数据验证端点语义，而不是真的联网 + 写盘。
   // 生产调用（server/index.js 直接运行、electron/main.cjs）不传 deps，行为不变。
@@ -1157,7 +1160,7 @@ export function createServer(rules = loadRules(), log = console, deps = {}) {
   let startupTimer = null;
   let cronTimer = null;
   if (backgroundSync) {
-    startupTimer = setTimeout(runBackgroundSync, 500);
+    startupTimer = setTimeout(runBackgroundSync, STARTUP_SYNC_DELAY_MS);
     cronTimer = setInterval(runBackgroundSync, 30 * 60 * 1000);
   }
 
