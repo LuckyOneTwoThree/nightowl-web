@@ -15,6 +15,7 @@ import * as E from './engine.js';
 import { weekDistributionAdvice } from './narrative.js';
 import { isActionable } from './actionable.js';
 import { computeMatchStakes } from './stakes.js';
+import { hasRevealed } from './reveal.js';
 import { normalizeWeekOverrides } from './week-overrides.js';
 
 const DAY_MS = 86400000;
@@ -433,7 +434,8 @@ function parseTotalGoals(sc) {
  * 不含「今晚」已出现在赛程里的场次（由 TonightView 的已结束分区负责），
  * 只看最近 96h 内、已完赛、且至少满足一项的场次：
  *   关注球队 / 人工 replay 标记 / 看点 ≥2 星。
- * 非关注球队、非 replay 标记、非手动加入清单的 0-0 闷平自动滤出。
+ * 非关注球队、非 replay 标记、非手动加入清单的 0-0 闷平自动滤出（仅限已揭晓/关闭防剧透）。
+ * 防剧透下未揭晓场次不得用总进球生成 reason、排序或过滤（PRD FR-M1-04）。
  * 排序：关注球队 → replay 标记 → 星级 → 场面开放加分 → 夜猫指数 → 新鲜度。
  */
 export function rankReplayPicks(matches, nowTs, prefs, limit = 3, opts = {}) {
@@ -444,6 +446,10 @@ export function rankReplayPicks(matches, nowTs, prefs, limit = 3, opts = {}) {
   const manualIds = opts?.manualIds instanceof Set
     ? opts.manualIds
     : new Set(opts?.manualIds || []);
+  const spoilerFree =
+    opts?.spoilerFree !== undefined ? opts.spoilerFree === true : prefs?.spoilerFree === true;
+  const revealed = opts?.revealed || null;
+  const excludeIds = opts?.excludeIds || null;
 
   const picks = [];
   for (const m of matches || []) {
@@ -456,13 +462,16 @@ export function rankReplayPicks(matches, nowTs, prefs, limit = 3, opts = {}) {
 
     const { ev, index } = evalOne(m, prefs, nowTs, {
       fixtures: matches,
-      excludeIds: opts?.excludeIds || null
+      excludeIds
     });
     const replayFlag = !!ev.rec?.replay;
     if (!ev.isFollowed && !replayFlag && ev.star < 2) continue;
 
-    const totalGoals = parseTotalGoals(m.sc);
-    if (totalGoals === 0 && !ev.isFollowed && !replayFlag && !manualIds.has(m.id)) {
+    // 防剧透下未揭晓场次不得用总进球生成 reason/排序/过滤（PRD FR-M1-04）。
+    const hidden = (spoilerFree && !hasRevealed(revealed, m.id)) || !!excludeIds?.has(m.id);
+    const totalGoals = hidden ? null : parseTotalGoals(m.sc);
+
+    if (!hidden && totalGoals === 0 && !ev.isFollowed && !replayFlag && !manualIds.has(m.id)) {
       continue;
     }
 
@@ -470,16 +479,19 @@ export function rankReplayPicks(matches, nowTs, prefs, limit = 3, opts = {}) {
       ? '关注球队'
       : replayFlag
         ? '值得补看'
-        : totalGoals !== null && totalGoals >= 3
+        : !hidden && totalGoals !== null && totalGoals >= 3
           ? '场面开放'
-          : ev.star >= 3
-            ? '高看点'
-            : '近期赛果';
+          : ev.rivalry
+            ? '德比看点'
+            : ev.star >= 3
+              ? '高看点'
+              : '近期赛果';
     const score =
       (ev.isFollowed ? 1000 : 0) +
       (replayFlag ? 500 : 0) +
       ev.star * 100 +
-      (totalGoals !== null && totalGoals >= 3 ? 15 : 0) +
+      (!hidden && totalGoals !== null && totalGoals >= 3 ? 15 : 0) +
+      (hidden && ev.rivalry ? 10 : 0) +
       index +
       (age <= 24 * 3600000 ? 20 : 0);
 

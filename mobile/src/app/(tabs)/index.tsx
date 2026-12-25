@@ -197,14 +197,17 @@ export default function TonightScreen() {
       if (!isManual && !isFollowed && !isReplayFlag && (evaluated.ev?.star ?? 0) < 2) {
         continue;
       }
-      const scMatch = String(m.sc || '').trim().match(/^(\d+)\s*[-:]\s*(\d+)$/);
+      // 防剧透下未揭晓场次不得用总进球生成 reason/排序/过滤（PRD FR-M1-04）。
+      const hidden = prefs.spoilerFree && !revealedIds[m.id];
+      const scMatch = hidden ? null : String(m.sc || '').trim().match(/^(\d+)\s*[-:]\s*(\d+)$/);
       const totalGoals = scMatch ? Number(scMatch[1]) + Number(scMatch[2]) : null;
-      if (totalGoals === 0 && !isManual && !isFollowed && !isReplayFlag) continue;
+      if (!hidden && totalGoals === 0 && !isManual && !isFollowed && !isReplayFlag) continue;
       const score =
         (isManual ? 100 : 0) +
         (isFollowed ? 30 : 0) +
         (isReplayFlag ? 15 : 0) +
-        (totalGoals !== null && totalGoals >= 3 ? 5 : 0) +
+        (!hidden && totalGoals !== null && totalGoals >= 3 ? 5 : 0) +
+        (hidden && evaluated.ev?.rivalry ? 5 : 0) +
         evaluated.index;
       const reason = isManual
         ? '你的待看清单'
@@ -212,9 +215,11 @@ export default function TonightScreen() {
           ? '关注球队回顾'
           : isReplayFlag
             ? '值得补看'
-            : totalGoals !== null && totalGoals >= 3
+            : !hidden && totalGoals !== null && totalGoals >= 3
               ? '场面开放'
-              : '高分回看';
+              : evaluated.ev?.rivalry
+                ? '德比看点'
+                : '近期回看';
       candidates.push({
         score,
         pick: {
@@ -229,7 +234,7 @@ export default function TonightScreen() {
       .sort((a, b) => b.score - a.score)
       .slice(0, 3)
       .map(item => item.pick);
-  }, [replay.length, now, prefs, rev, manualIdSet, spoilerExcludedIds]);
+  }, [replay.length, now, prefs, rev, manualIdSet, spoilerExcludedIds, revealedIds]);
 
   const shownReplays = replay.length > 0 ? replay : fallbackReplays;
   const replaySectionTitle = replay.length > 0 ? '最近值得补看' : '近期精彩回顾';

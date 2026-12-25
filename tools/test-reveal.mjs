@@ -116,25 +116,28 @@ console.log('');
 console.log('三、防剧透观赛热度提示');
 {
   const h00 = completedWatchHint({ st: 'done', sc: '0-0' }, { star: 1, isFollowed: false });
+  ok('★ 0-0 归为 low 档', h00?.level === WATCH_HINT_LEVEL.LOW, JSON.stringify(h00));
+
   const h10 = completedWatchHint({ st: 'done', sc: '1-0' }, { star: 1, isFollowed: false });
-  ok('★ 0-0 与低星 1-0 同属 low 档，不可反向猜出 0-0',
-    h00?.level === WATCH_HINT_LEVEL.LOW &&
-      h10?.level === WATCH_HINT_LEVEL.LOW &&
-      h00?.label === h10?.label &&
-      h00?.shortLabel === h10?.shortLabel);
-
   const h21 = completedWatchHint({ st: 'done', sc: '2-1' }, { star: 2, isFollowed: false });
-  const h20Star3 = completedWatchHint({ st: 'done', sc: '2-0' }, { star: 3, isFollowed: false });
-  ok('★ 总进球 >=3 或 3★ 且 2 球归为 high',
-    h21?.level === WATCH_HINT_LEVEL.HIGH && h20Star3?.level === WATCH_HINT_LEVEL.HIGH);
+  const h30 = completedWatchHint({ st: 'done', sc: '3-0' }, { star: 3, isFollowed: false });
+  ok('★ 1/2/3 球不返回热度提示（去掉 0/1、2、≥3 分档）',
+    h10 === null && h21 === null && h30 === null,
+    JSON.stringify({ h10, h21, h30 }));
 
-  const hFollowed10 = completedWatchHint({ st: 'done', sc: '1-0' }, { star: 1, isFollowed: true });
-  ok('关注球队 1-0 归为 normal 而非直接判 low', hFollowed10?.level === WATCH_HINT_LEVEL.NORMAL);
+  const h40 = completedWatchHint({ st: 'done', sc: '4-0' }, { star: 1, isFollowed: false });
+  const h31 = completedWatchHint({ st: 'done', sc: '3-1' }, { star: 1, isFollowed: false });
+  const h22 = completedWatchHint({ st: 'done', sc: '2-2' }, { star: 3, isFollowed: true });
+  ok('★ 总进球 ≥4 归为 high（进球大战）',
+    h40?.level === WATCH_HINT_LEVEL.HIGH &&
+      h31?.level === WATCH_HINT_LEVEL.HIGH &&
+      h22?.level === WATCH_HINT_LEVEL.HIGH,
+    JSON.stringify({ h40, h31, h22 }));
 
   const sched = completedWatchHint({ st: 'sched', sc: null });
   ok('未完赛不返回热度提示', sched === null);
 
-  const texts = [h00, h10, h21, h20Star3, hFollowed10].map(x => `${x.label}|${x.shortLabel}`).join(' ');
+  const texts = [h00, h40, h31].map(x => `${x.label}|${x.shortLabel}`).join(' ');
   ok('★ 提示文案不泄露比分数字、胜负或主客队',
     !/\d+\s*[-:]\s*\d+|胜|负|平局|主队|客队/.test(texts),
     texts);

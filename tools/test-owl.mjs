@@ -377,13 +377,26 @@ console.log('六·二、最近值得补看');
     mk('PL-1-MCI-LIV', 'MCI', 'LIV', '2026-10-21T03:00', { l: 'PL', sc: '3-2' }), // 高进球场次
     mk('PD-1-RMA-RSO', 'RMA', 'RSO', '2026-10-21T02:00', { sc: '0-0' }), // 关注球队哪怕 0-0 也保留
   ];
+  // 防剧透且未揭晓：不得按总进球过滤 0-0 或生成「场面开放」
   const zzPicks = rankReplayPicks(zeroZeroList, now, prefs, 5);
-  ok('★ rankReplayPicks 过滤非关注非手动 0-0 闷平', !zzPicks.some(p => p.m.id === 'PL-1-ARS-COV'));
+  ok('★ 防剧透未揭晓时不按 0-0 过滤', zzPicks.some(p => p.m.id === 'PL-1-ARS-COV'));
   ok('★ 关注球队 0-0 仍保留在补看列表', zzPicks.some(p => p.m.id === 'PD-1-RMA-RSO'));
-  ok('★ 高进球非关注非 replay 标记为「场面开放」',
-    zzPicks.some(p => p.m.id === 'PL-1-MCI-LIV' && p.reason === '场面开放'));
+  ok('★ 防剧透未揭晓时不按总进球生成「场面开放」',
+    zzPicks.every(p => p.reason !== '场面开放'),
+    zzPicks.map(p => `${p.m.id}:${p.reason}`).join('、'));
   const zzManualPicks = rankReplayPicks(zeroZeroList, now, prefs, 5, { manualIds: ['PL-1-ARS-COV'] });
   ok('★ 手动加入清单的 0-0 场次不被过滤', zzManualPicks.some(p => p.m.id === 'PL-1-ARS-COV'));
+
+  // 已揭晓（或关闭防剧透）时恢复按总进球过滤与「场面开放」
+  const revealedIds = new Set(zeroZeroList.map(m => m.id));
+  const zzRevealed = rankReplayPicks(zeroZeroList, now, prefs, 5, { revealed: revealedIds });
+  ok('★ 已揭晓后过滤非关注非手动 0-0 闷平', !zzRevealed.some(p => p.m.id === 'PL-1-ARS-COV'));
+  ok('★ 已揭晓后高进球非关注非 replay 标记为「场面开放」',
+    zzRevealed.some(p => p.m.id === 'PL-1-MCI-LIV' && p.reason === '场面开放'));
+  const zzNoSpoiler = rankReplayPicks(zeroZeroList, now, { ...prefs, spoilerFree: false }, 5);
+  ok('★ 关闭防剧透时恢复 0-0 过滤与「场面开放」',
+    !zzNoSpoiler.some(p => p.m.id === 'PL-1-ARS-COV') &&
+      zzNoSpoiler.some(p => p.m.id === 'PL-1-MCI-LIV' && p.reason === '场面开放'));
 }
 
 console.log('');

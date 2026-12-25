@@ -76,36 +76,30 @@ export const WATCH_HINT_LEVEL = Object.freeze({
 });
 
 /**
- * Spoiler-free post-match watchability hint derived purely from total goals
- * and match rating (`ev.star`), intentionally merging 0-0 and low-star 1-goal
- * matches into `'low'` so users cannot reverse-infer exact scorelines.
+ * Spoiler-free post-match watchability hint.
+ *
+ * PRD FR-M1-04 只允许两档粗粒度提示：总进球 ≥4（进球大战）与 0-0（零进球）。
+ * 1/2/3 球一律不返回提示，避免用户从分档反推总进球区间。
  */
-export function completedWatchHint(match, ev = null) {
+export function completedWatchHint(match, _ev = null) {
   if (!match || match.st !== 'done' || typeof match.sc !== 'string') return null;
   const parsed = match.sc.trim().match(/^(\d+)\s*[-:]\s*(\d+)$/);
   if (!parsed) return null;
 
   const totalGoals = Number(parsed[1]) + Number(parsed[2]);
-  const star = Number.isFinite(ev?.star) ? ev.star : 0;
-  const followed = !!ev?.isFollowed;
-
-  if (totalGoals >= 3 || (totalGoals === 2 && star >= 3)) {
+  if (totalGoals >= 4) {
     return {
       level: WATCH_HINT_LEVEL.HIGH,
       label: '推荐先看集锦',
       shortLabel: '推荐集锦',
     };
   }
-  if (totalGoals === 0 || (totalGoals === 1 && !followed && star < 2)) {
+  if (totalGoals === 0) {
     return {
       level: WATCH_HINT_LEVEL.LOW,
       label: '场面平淡 · 可直接揭晓',
       shortLabel: '场面平淡',
     };
   }
-  return {
-    level: WATCH_HINT_LEVEL.NORMAL,
-    label: '常规场面 · 按需补看',
-    shortLabel: '按需补看',
-  };
+  return null;
 }
