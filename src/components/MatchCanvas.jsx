@@ -132,20 +132,24 @@ const MatchCanvas = memo(function MatchCanvas({
   const ActionIcon = canPlayNow ? (directLine ? <IconPlay /> : hasLines ? <IconSignal /> : <IconReset />) : <IconSignal />;
   const runPrimary = canPlayNow ? (directLine || hasLines ? onPlay : onRefreshLines) : onShowLines;
 
-  const lastEvent = live && liveData?.events?.length ? liveData.events[liveData.events.length - 1] : null;
-  const ticker = lastEvent
-    ? `${lastEvent.clock || ''} ${eventSummary(lastEvent, match)}`.trim()
-    : finished
-      ? hasFinal
-        ? '比赛已结束，查看回顾或集锦'
-        : stalePending
-          ? '上游数据源未提供该场比分，可稍后重新同步'
-          : '已终场，等待上游更新比分'
-      : live
-        ? '等待实时事件'
-        : hasLines
-          ? '赛前情报与线路已就绪'
-          : '赛前情报已就绪 · 直播线路待接入';
+  const hiddenLive = hidden && live;
+  const lastEvent =
+    !hiddenLive && live && liveData?.events?.length ? liveData.events[liveData.events.length - 1] : null;
+  const ticker = hiddenLive
+    ? '比分已隐藏'
+    : lastEvent
+      ? `${lastEvent.clock || ''} ${eventSummary(lastEvent, match)}`.trim()
+      : finished
+        ? hasFinal
+          ? '比赛已结束，查看回顾或集锦'
+          : stalePending
+            ? '上游数据源未提供该场比分，可稍后重新同步'
+            : '已终场，等待上游更新比分'
+        : live
+          ? '等待实时事件'
+          : hasLines
+            ? '赛前情报与线路已就绪'
+            : '赛前情报已就绪 · 直播线路待接入';
 
   return (
     <div className="relative flex h-full w-full flex-col overflow-hidden">
@@ -284,7 +288,7 @@ const MatchCanvas = memo(function MatchCanvas({
               <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent/70" aria-hidden="true" />
             )}
             <p className="min-w-0 truncate text-xs text-text-secondary" title={ticker}>
-              {hidden && live ? '比分已隐藏' : ticker}
+              {ticker}
             </p>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">

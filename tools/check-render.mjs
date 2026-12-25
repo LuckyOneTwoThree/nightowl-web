@@ -968,6 +968,16 @@ app.whenReady().then(async () => {
     `);
     ok('★ 防剧透开启时完赛场次提供「揭晓比分」入口', hiddenState.revealBtn, JSON.stringify(hiddenState));
 
+    const hiddenTitles = await win.webContents.executeJavaScript(`
+      (() => {
+        const right = document.querySelectorAll('main > section')[1] || document.body;
+        return [...right.querySelectorAll('[title]')].map(el => el.getAttribute('title') || '');
+      })()
+    `);
+    ok('★ 防剧透隐藏时舞台 title 不泄露进球/红牌/点球/VAR 事件',
+      hiddenTitles.every(t => !/进球|乌龙|红牌|点球|VAR/.test(t)),
+      JSON.stringify(hiddenTitles));
+
     const revealClicked = await win.webContents.executeJavaScript(`
       (() => {
         const right = document.querySelectorAll('main > section')[1] || document.body;
