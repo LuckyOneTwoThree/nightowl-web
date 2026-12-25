@@ -263,7 +263,7 @@ async function runReminderSync(prefs: Prefs): Promise<ReminderResult> {
     const candidates = new Map<string, Match>();
 
     const hero = computeTonight(now, prefs, {
-      excludeIds: unrevealedTonightIds(fixtures, now, prefs.spoilerFree, null),
+      excludeIds: unrevealedTonightIds(fixtures, now, prefs.spoilerFree, {}),
     }).hero;
     if (hero?.m && hero.m.st === 'sched' && !hero.m.tbd) {
       candidates.set(hero.m.id, hero.m);

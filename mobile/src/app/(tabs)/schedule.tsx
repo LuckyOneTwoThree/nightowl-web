@@ -11,7 +11,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { Check, ChevronDown, Search, X } from 'lucide-react-native';
 
-import { LEAGUE_ORDER, leagueName } from '@data/index.js';
+import { LEAGUE_ORDER, getFixtures, leagueName } from '@data/index.js';
 import {
   computeScheduleRows,
   owlDayOffset,

@@ -703,7 +703,9 @@ function HeroCard({
 
   // 决策条：与桌面同一份语义，移动端折成 2×2；同一屏只出现一次。
   const decision = useMemo(() => {
-    const alternatives = sameNightLighterPicks(hero.m, prefs, 50, now, { excludeIds }).filter(
+    const alternatives = sameNightLighterPicks(hero.m, prefs, 50, now, {
+      excludeIds: excludedIds,
+    }).filter(
       alt => queueStatusOf(watchLater, alt.m.id) !== 'watched'
     );
     const strip = decisionStrip({

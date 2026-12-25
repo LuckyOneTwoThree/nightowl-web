@@ -183,7 +183,9 @@ export default function TonightView({
    */
   const decision = useMemo(() => {
     if (!hero) return null;
-    const alternatives = sameNightLighterPicks(hero.m, prefs, 50, now, { excludeIds }).filter(
+    const alternatives = sameNightLighterPicks(hero.m, prefs, 50, now, {
+      excludeIds: excludedIds
+    }).filter(
       alt => queueStatusOf(watchLater, alt.m.id) !== 'watched'
     );
     const strip = decisionStrip({
