@@ -13,6 +13,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { computeMatchStats, computeHeadToHead } from '../src/core/stats.js';
+import * as E from '../src/core/engine.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const fixtures = JSON.parse(readFileSync(resolve(__dirname, '../src/data/fixtures.json'), 'utf8'));
@@ -103,16 +104,26 @@ console.log('六、历史交锋的时间边界（防剧透：不能出现当前�
 {
   // 传 currentMatch 时，交锋只应包含「开球更早且不含自身」的场次。
   // 否则查看一场已完赛的比赛，会把之后才踢的那场结果当历史交锋显示出来。
-  // 沿用上面的动态样本（不硬编码场次 ID，数据会被保鲜模块更新）
-  const cur = sample;
-  const bounded = computeHeadToHead(cur.h, cur.a, fixtures, cur);
+  // 用合成 fixture 保证受限口径下必有交锋，避免动态样本 h2h=0 时回调空转假绿。
+  const h2hFixtures = [
+    { id: 'H2H-EARLY', l: 'PL', r: 1, t: '2026-08-01T18:00', st: 'done', h: 'A', a: 'D', sc: '1-0' },
+    { id: 'H2H-CURRENT', l: 'PL', r: 2, t: '2026-08-10T18:00', st: 'done', h: 'A', a: 'D', sc: '2-1' },
+    { id: 'H2H-LATER', l: 'PL', r: 3, t: '2026-08-20T18:00', st: 'done', h: 'A', a: 'D', sc: '0-0' }
+  ];
+  const cur = h2hFixtures[1];
+  const bounded = computeHeadToHead(cur.h, cur.a, h2hFixtures, cur);
+  ok(
+    '前置：受限交锋样本非空（确保后续回调实际执行）',
+    bounded.meetings.length >= 1,
+    `实际 ${bounded.meetings.length} 场`
+  );
   const later = bounded.meetings.filter(m => E.ts(m.t) >= E.ts(cur.t));
   ok('★ 不含当前场次自身', !bounded.meetings.some(m => m.id === cur.id));
   ok('★ 不含开球时间不早于当前场次的交锋', later.length === 0, later.map(m => `${m.id} ${m.t}`).join('、'));
   ok('交锋场次按时间倒序', bounded.meetings.every((m, i) => i === 0 || E.ts(bounded.meetings[i - 1].t) >= E.ts(m.t)));
 
   // 对照：不传 currentMatch 时是「全量」口径（历史视图），应 >= 受限口径
-  const unbounded = computeHeadToHead(cur.h, cur.a, fixtures);
+  const unbounded = computeHeadToHead(cur.h, cur.a, h2hFixtures);
   ok('不限时间时应多于或等于限时间的结果', unbounded.summary.total >= bounded.summary.total,
     `${unbounded.summary.total} vs ${bounded.summary.total}`);
   ok('限时间后仍是合法的交锋结构', typeof bounded.summary.total === 'number' && bounded.summary.total >= 0);
