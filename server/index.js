@@ -721,8 +721,41 @@ export function createServer(rules = loadRules(), log = console, deps = {}) {
           // apply=true 时写回用户数据目录；否则只预览（保持旧行为）
           const apply = body?.apply === true || searchParams.get('apply') === '1';
           const allMonths = body?.allMonths === true || searchParams.get('all') === '1';
-          const months = body?.months || (searchParams.get('months') ? searchParams.get('months').split(',') : null);
-          const backfillDays = Number(body?.backfillDays ?? searchParams.get('backfill') ?? 0) || 0;
+          const rawMonths =
+            body?.months ?? (searchParams.get('months') ? searchParams.get('months').split(',') : null);
+          let months = null;
+          if (rawMonths === 'all' || (Array.isArray(rawMonths) && rawMonths.length === 1 && rawMonths[0] === 'all')) {
+            months = 'all';
+          } else if (rawMonths !== null && rawMonths !== undefined) {
+            const validMonths =
+              Array.isArray(rawMonths) &&
+              rawMonths.length > 0 &&
+              rawMonths.length <= 36 &&
+              rawMonths.every(
+                m =>
+                  typeof m === 'string' &&
+                  /^\d{6}$/.test(m) &&
+                  Number(m.slice(4, 6)) >= 1 &&
+                  Number(m.slice(4, 6)) <= 12
+              );
+            if (!validMonths) {
+              sendJSON(res, 400, { error: 'months 参数无效：需为 YYYYMM 数组（最多 36 个）' });
+              return;
+            }
+            months = [...new Set(rawMonths)];
+          }
+          const rawBackfill = body?.backfillDays ?? searchParams.get('backfill') ?? 0;
+          const backfillNum =
+            typeof rawBackfill === 'number'
+              ? rawBackfill
+              : typeof rawBackfill === 'string' && rawBackfill.trim() !== ''
+                ? Number(rawBackfill)
+                : Number.NaN;
+          if (!Number.isInteger(backfillNum) || backfillNum < 0 || backfillNum > 365) {
+            sendJSON(res, 400, { error: 'backfillDays 参数无效：需为 0–365 的整数' });
+            return;
+          }
+          const backfillDays = backfillNum;
           const matchId =
             typeof body?.matchId === 'string' ? body.matchId : searchParams.get('matchId') || '';
           const fixtures = await loadFixturesImpl();

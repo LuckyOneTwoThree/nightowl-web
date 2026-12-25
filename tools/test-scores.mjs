@@ -1581,6 +1581,81 @@ console.log('三十一、★ 启动后台同步延迟与文档对齐（P2-5）')
   ok('文档描述与实现一致（启动 3 秒后）', /启动 3 秒后/.test(doc));
 }
 
+/* ================================================================== */
+console.log('');
+console.log('三十二、★ /api/scores/sync 严格校验 months 与 backfillDays（P2-5）');
+{
+  const rules = loadRules();
+  const silent = { log: () => {}, warn: () => {}, error: () => {} };
+  let captured = null;
+  const server = createServer(rules, silent, {
+    backgroundSync: false,
+    loadFixtures: async () => fixtures,
+    syncScores: async opts => {
+      captured = opts;
+      return {
+        patches: new Map(),
+        errors: [],
+        stats: {},
+        bySource: {},
+        conflicts: [],
+        incompleteScore: [],
+        unmatched: []
+      };
+    }
+  });
+  const port = await new Promise((res, rej) => {
+    server.listen(0, '127.0.0.1', () => res(server.address().port));
+    server.on('error', rej);
+  });
+  const post = body =>
+    fetch(`http://127.0.0.1:${port}/api/scores/sync`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+  try {
+    const badCases = [
+      { months: ['2026-1'] },
+      { months: ['202613'] },
+      { months: '202601' },
+      { months: [] },
+      { months: Array.from({ length: 37 }, () => '202601') },
+      { backfillDays: -1 },
+      { backfillDays: 1000 },
+      { backfillDays: 1.5 },
+      { backfillDays: 'abc' }
+    ];
+    for (const body of badCases) {
+      const r = await post(body);
+      ok(`非法参数 ${JSON.stringify(body).slice(0, 40)} → 400`, r.status === 400, String(r.status));
+    }
+
+    const postQuery = q =>
+      fetch(`http://127.0.0.1:${port}/api/scores/sync?${q}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: '{}'
+      });
+    const badQuery = await postQuery('months=bad');
+    ok('非法 query months → 400', badQuery.status === 400, String(badQuery.status));
+
+    const good = await post({ months: ['202601', '202601', '202602'], backfillDays: 14 });
+    ok('合法 months/backfillDays 返回 200', good.status === 200, String(good.status));
+    ok('★ months 去重后传给同步实现，backfillDays 为整数',
+      captured?.months?.length === 2 && captured.months[0] === '202601' && captured.backfillDays === 14,
+      JSON.stringify({ months: captured?.months, backfillDays: captured?.backfillDays }));
+
+    const goodQuery = await postQuery('months=202603&backfill=7');
+    ok('合法 query 参数返回 200', goodQuery.status === 200, String(goodQuery.status));
+    ok('query 参数正确传入同步实现',
+      captured?.months?.length === 1 && captured.months[0] === '202603' && captured.backfillDays === 7,
+      JSON.stringify({ months: captured?.months, backfillDays: captured?.backfillDays }));
+  } finally {
+    await new Promise(r => server.close(r));
+  }
+}
+
 console.log('');
 console.log('────────────────────────────────────────────────────');
 console.log(`通过 ${pass} 项，失败 ${fail} 项`);if (fail > 0) {
