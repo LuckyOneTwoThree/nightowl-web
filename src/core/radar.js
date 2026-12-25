@@ -25,21 +25,21 @@ export const RADAR_VERDICT_META = Object.freeze({
     label: '悬念犹存 · 值得切入',
     shortLabel: '值得切入',
     notifyTitle: '悬念雷达：值得醒来切入下半场',
-    notifyBody: '当前胶着或具备看点，不剧透比分，可直接进场看末段。',
+    notifyBody: '当前仍有看点，不剧透比分，可直接进场看末段。',
     tone: 'gold'
   },
   [RADAR_VERDICT.DULL_DRAW]: {
-    label: '目前胶着平局 · 可继续补觉',
-    shortLabel: '偏闷平可继续睡',
+    label: '暂未破局 · 可继续补觉',
+    shortLabel: '暂未破局可继续睡',
     notifyTitle: '悬念雷达：暂无破局动作，继续放心睡',
     notifyBody: '暂未出现高波动事件，建议把睡眠留给明早复盘。',
     tone: 'muted'
   },
   [RADAR_VERDICT.GARBAGE_TIME]: {
-    label: '分差较大 · 不建议打断睡眠',
-    shortLabel: '分差拉开建议续睡',
-    notifyTitle: '悬念雷达：悬念基本终结，安心继续睡',
-    notifyBody: '场势已拉开，明早再通过无剧透心电图复盘即可。',
+    label: '悬念有限 · 不建议打断睡眠',
+    shortLabel: '悬念有限建议续睡',
+    notifyTitle: '悬念雷达：悬念有限，安心继续睡',
+    notifyBody: '悬念有限，明早再通过无剧透心电图复盘即可。',
     tone: 'teal'
   },
   [RADAR_VERDICT.UNAVAILABLE]: {

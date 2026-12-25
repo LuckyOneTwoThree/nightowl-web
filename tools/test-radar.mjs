@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { planSecondHalfCutIn, isLateNightCutInEligible } from '../src/core/second-half.js';
 import {
   RADAR_VERDICT,
+  RADAR_VERDICT_META,
   evaluateRadarSuspense,
   isRadarWindowActive,
   isRadarWindowExpired
@@ -138,6 +139,15 @@ check('radar time window check matches [55, 70] minutes after kickoff', () => {
   assert.equal(isRadarWindowActive(m, ts('2026-11-15T05:10')), true);
   assert.equal(isRadarWindowActive(m, ts('2026-11-15T05:11')), false);
   assert.equal(isRadarWindowExpired(m, ts('2026-11-15T05:11')), true);
+});
+
+check('radar verdict copy stays neutral and does not imply scoreline', () => {
+  const banned = /平局|分差|胶着|闷平|拉开|终结/;
+  for (const meta of Object.values(RADAR_VERDICT_META)) {
+    for (const key of ['label', 'shortLabel', 'notifyTitle', 'notifyBody']) {
+      assert.equal(banned.test(meta[key]), false, `${key}: ${meta[key]}`);
+    }
+  }
 });
 
 console.log(`[test:radar] ${passed} passed`);
