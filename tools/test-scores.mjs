@@ -19,6 +19,7 @@ import { mergeEvents, fetchAllEvents } from '../server/sources/index.js';
 import { parseRound } from '../server/sources/openfootball.js';
 import { loadRules } from '../server/proxy.js';
 import { freshness, mergeFixtures, loadFixtures, saveFixtures, builtinSeason, rollbackUserFixtures } from '../server/data-store.js';
+import { canAdvanceSnapshot, writeJsonAtomic } from '../server/snapshot-write.js';
 import { ts } from '../src/core/engine.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -1176,6 +1177,50 @@ console.log('二十三、★ 整轮统一时刻的伪已确认场次也按 ±3 �
   const blDates = [...(activeSyncTargets(bl, ts('2027-05-22T12:00')).get('BL') || [])];
   ok('★ 德甲末轮 21:30 是真实时刻，不误判为占位', blDates.length === 1,
     `${blDates.length}: ${blDates.join(',')}`);
+}
+
+/* ================================================================== */
+console.log('');
+console.log('二十四、★ 内置快照 rev 语义与原子写（P0-3）');
+{
+  // 用户稀疏差分写于内置 rev 之后；只要内置 rev 不推进，用户比分必须保留。
+  const builtin = [
+    { id: 'PL-1-ARS-CHE', l: 'PL', r: 1, t: '2026-08-15T23:00', st: 'sched', tbd: false, h: 'ARS', a: 'CHE' }
+  ];
+  const userDiff = [
+    { id: 'PL-1-ARS-CHE', st: 'done', sc: '2-1', at: { st: '2026-12-20T00:00:00.000Z', sc: '2026-12-20T00:00:00.000Z' } }
+  ];
+  const oldRev = '2026-12-19T16:09:27.650Z';
+  const kept = mergeFixtures(builtin, userDiff, { writer: 'sparse', builtinRev: oldRev });
+  ok('★ rev 不推进：用户稀疏差分的比分/状态保留',
+    kept[0].st === 'done' && kept[0].sc === '2-1', JSON.stringify(kept[0]));
+
+  // 对照：rev 被错误推进到用户写入之后 → 内置旧快照覆盖用户差分（正是要避免的损坏）
+  const advancedRev = '2026-12-24T00:00:00.000Z';
+  const overwritten = mergeFixtures(builtin, userDiff, { writer: 'sparse', builtinRev: advancedRev });
+  ok('对照：rev 被推进后用户差分会被旧内置覆盖（说明门禁必要性）',
+    overwritten[0].st === 'sched' && overwritten[0].sc === undefined, JSON.stringify(overwritten[0]));
+
+  ok('无补丁（changed=0）不推进 rev', canAdvanceSnapshot({ changed: 0 }) === false);
+  ok('上游有失败（errors>0）不推进 rev', canAdvanceSnapshot({ changed: 3, errors: [{ message: '503' }] }) === false);
+  ok('未发出请求（attempted=false）不推进 rev', canAdvanceSnapshot({ changed: 3, attempted: false }) === false);
+  ok('时间预算截断（truncated）不推进 rev', canAdvanceSnapshot({ changed: 3, truncated: true }) === false);
+  ok('局部同步（--months / --sources）不推进 rev', canAdvanceSnapshot({ changed: 3, partial: true }) === false);
+  ok('★ 有改动且完整成功才允许推进 rev', canAdvanceSnapshot({ changed: 3, attempted: true, errors: [], truncated: false, partial: false }) === true);
+
+  const tmpDir = mkdtempSync(resolve(tmpdir(), 'nightowl-atomic-'));
+  try {
+    const file = resolve(tmpDir, 'fixtures.json');
+    writeJsonAtomic(file, [{ id: 'A', st: 'sched' }]);
+    ok('原子写后文件可解析且内容正确',
+      JSON.parse(readFileSync(file, 'utf8'))[0]?.id === 'A');
+    ok('原子写不残留临时文件', readdirSync(tmpDir).every(f => !f.endsWith('.tmp')), readdirSync(tmpDir).join(','));
+    writeJsonAtomic(file, [{ id: 'B', st: 'done', sc: '1-0' }], { pretty: true, trailingNewline: true });
+    const text = readFileSync(file, 'utf8');
+    ok('原子写可覆盖旧内容并保留格式', text.endsWith('\n') && JSON.parse(text)[0]?.id === 'B');
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
 }
 
 console.log('');

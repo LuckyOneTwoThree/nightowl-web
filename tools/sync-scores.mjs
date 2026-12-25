@@ -12,11 +12,12 @@
  *   · 写盘前校验 `st` 取值域与 `done` 必须有比分（FR-D-01）
  */
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { syncScores, applyPatches, validateFixtures } from '../server/scores.js';
 import { SOURCES } from '../server/sources/index.js';
+import { canAdvanceSnapshot, writeJsonAtomic } from '../server/snapshot-write.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, '..');
@@ -121,46 +122,73 @@ if (result.errors.length) {
 /* ---------------- 写盘 ---------------- */
 if (APPLY) {
   const { fixtures: next, changed } = applyPatches(fixtures, result.patches);
+  const partial = Boolean(months || sources);
+  const complete = canAdvanceSnapshot({
+    changed,
+    attempted: result.attempted,
+    errors: result.errors,
+    truncated: result.truncated,
+    partial
+  });
 
-  const issues = validateFixtures(next);
-  if (issues.length) {
+  if (changed === 0) {
+    console.log('');
+    console.log('ℹ️  本轮无补丁：未写盘，fixtures-meta.json 的 rev 保持不变（避免覆盖用户已同步的差分）');
+  } else if (!complete) {
+    const reasons = [];
+    if (partial) reasons.push(`局部同步（${months ? '--months' : ''}${months && sources ? ' + ' : ''}${sources ? '--sources' : ''}）`);
+    if (result.attempted === false) reasons.push('本轮未发出任何上游请求');
+    if (result.errors?.length) reasons.push(`上游请求失败 ${result.errors.length} 次`);
+    if (result.truncated) reasons.push(`时间预算截断（剩余 ${result.remainingTargets || 0} 个请求）`);
     console.error('');
-    console.error('✖ 校验未通过，已中止写盘：');
-    issues.forEach(i => console.error(`    ${i}`));
+    console.error(`✖ 本轮不是完整成功（${reasons.join('；')}），已中止写盘，rev 保持不变`);
+    console.error('   局部/失败同步若推进 rev，会把用户已同步的比分覆盖回旧内置快照。');
     process.exit(1);
-  }
+  } else {
+    const issues = validateFixtures(next);
+    if (issues.length) {
+      console.error('');
+      console.error('✖ 校验未通过，已中止写盘：');
+      issues.forEach(i => console.error(`    ${i}`));
+      process.exit(1);
+    }
 
-  writeFileSync(fixturesPath, JSON.stringify(next), 'utf8');
-  // 给内置快照盖赛季章：data-store 靠它判断「用户数据属于哪个赛季」，
-  // 不同赛季绝不合并（id 不含赛季，混起来会把上季比分灌进新赛季）。
-  const metaPath = resolve(ROOT, 'src/data/fixtures-meta.json');
-  let schemaVersion = 1;
-  try {
-    schemaVersion = JSON.parse(readFileSync(metaPath, 'utf8')).schemaVersion ?? 1;
-  } catch {
-    /* 首次写：用默认值 */
-  }
-  writeFileSync(
-    metaPath,
-    `${JSON.stringify(
-      {
-        season: rules.scores?.season || 'unknown',
-        schemaVersion,
-        // 修订时刻：用户侧合并时用它和「该字段的写入时刻」比大小，
-        // 谁新听谁的 —— 这是内置人工更正能压过用户副本的前提
-        rev: new Date().toISOString()
-      },
-      null,
-      2
-    )}\n`,
-    'utf8'
-  );
+    // 给内置快照盖赛季章：data-store 靠它判断「用户数据属于哪个赛季」，
+    // 不同赛季绝不合并（id 不含赛季，混起来会把上季比分灌进新赛季）。
+    const metaPath = resolve(ROOT, 'src/data/fixtures-meta.json');
+    let schemaVersion = 1;
+    try {
+      schemaVersion = JSON.parse(readFileSync(metaPath, 'utf8')).schemaVersion ?? 1;
+    } catch {
+      /* 首次写：用默认值 */
+    }
+    try {
+      writeJsonAtomic(fixturesPath, next);
+      writeJsonAtomic(
+        metaPath,
+        {
+          season: rules.scores?.season || 'unknown',
+          schemaVersion,
+          // 修订时刻：用户侧合并时用它和「该字段的写入时刻」比大小，
+          // 谁新听谁的 —— 这是内置人工更正能压过用户副本的前提
+          rev: new Date().toISOString()
+        },
+        { pretty: true, trailingNewline: true }
+      );
+    } catch (err) {
+      console.error('');
+      console.error(`✖ 写盘失败（已中止）：${err.message}`);
+      process.exit(1);
+    }
 
-  const done = next.filter(m => m.st === 'done').length;
-  const stillTbd = next.filter(m => m.tbd).length;
-  console.log('');
-  console.log(`✅ 已写回 ${changed} 场的补丁 → src/data/fixtures.json`);
-  console.log(`   当前快照：done ${done} 场 · 仍 tbd ${stillTbd} 场 · 总计 ${next.length}`);
+    const done = next.filter(m => m.st === 'done').length;
+    const stillTbd = next.filter(m => m.tbd).length;
+    console.log('');
+    console.log(`✅ 已写回 ${changed} 场的补丁 → src/data/fixtures.json`);
+    console.log(`   当前快照：done ${done} 场 · 仍 tbd ${stillTbd} 场 · 总计 ${next.length}`);
+    console.log('   ⚠️ 提醒：本脚本只更新桌面内置快照，不会自动修改 mobile/src/shared/data/fixtures.json；');
+    console.log('      如需同步手机共享层，请手动运行 `cd mobile && npm run sync:shared` 并确认差异。');
+  }
 } else {
   console.log('');
   console.log('（预演结束，未写盘。加 --apply 落盘）');

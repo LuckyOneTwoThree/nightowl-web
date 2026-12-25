@@ -19,11 +19,12 @@
  * ⚠️ 数据只走脚本，不手工编辑 fixtures.json。写盘前跑 validateFixtures 校验。
  */
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { ts } from '../src/core/engine.js';
 import { validateFixtures } from '../server/scores.js';
+import { canAdvanceSnapshot, writeJsonAtomic } from '../server/snapshot-write.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const FIXTURES = resolve(ROOT, 'src/data/fixtures.json');
@@ -144,9 +145,22 @@ if (!APPLY) {
   process.exit(0);
 }
 
-writeFileSync(FIXTURES, JSON.stringify(next), 'utf8');
+const changedMatches = next.reduce((n, m, i) => n + (m !== fixtures[i] ? 1 : 0), 0);
+if (!canAdvanceSnapshot({ changed: changedMatches, attempted: true, errors: [], truncated: false })) {
+  console.log('');
+  console.log('ℹ️  本轮无改动：未写盘，fixtures-meta.json 的 rev 保持不变');
+  process.exit(0);
+}
+
 const meta = JSON.parse(readFileSync(META, 'utf8'));
 meta.rev = new Date().toISOString();
-writeFileSync(META, `${JSON.stringify(meta, null, 2)}\n`, 'utf8');
+try {
+  writeJsonAtomic(FIXTURES, next);
+  writeJsonAtomic(META, meta, { pretty: true, trailingNewline: true });
+} catch (err) {
+  console.error(`✖ 写盘失败（已中止）：${err.message}`);
+  process.exit(1);
+}
 console.log(`✅ 已写回：${stats.timeFixed} 场时间修正、${stats.tbdCleared} 场解除 tbd`);
 console.log(`   快照修订时刻 rev=${meta.rev}（用户侧字段级裁决据此覆盖旧数据）`);
+console.log('   ⚠️ 提醒：本脚本只更新桌面内置快照，不会自动修改 mobile/src/shared/data/fixtures.json。');
