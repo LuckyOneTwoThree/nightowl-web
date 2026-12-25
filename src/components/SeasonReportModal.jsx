@@ -199,8 +199,10 @@ export default function SeasonReportModal({
     const a = document.createElement('a');
     a.href = url;
     a.download = `nightowl-diary-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 3000);
     setFeedback('已导出本地账本 JSON 备份');
   };
 

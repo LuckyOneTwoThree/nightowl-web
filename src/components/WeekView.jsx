@@ -13,6 +13,7 @@ import { IconChevronDown, IconChevronLeft, IconChevronRight, IconChevronUp, Icon
 import MatchRow from './MatchRow.jsx';
 import { useBufferedRange } from '../hooks/useBufferedRange.js';
 import { useScrollMemory } from '../hooks/useScrollMemory.js';
+import { copyText } from '../lib/clipboard.js';
 
 const WEEKDAY_SHORT = ['一', '二', '三', '四', '五', '六', '日'];
 
@@ -364,7 +365,7 @@ export default function WeekView({
       document.body.appendChild(a);
       a.click();
       a.remove();
-      URL.revokeObjectURL(url);
+      setTimeout(() => URL.revokeObjectURL(url), 3000);
       setPlanIcsMsg({ ok: true, text: `已导出 ${plan.best.length} 场规划（不含比分）` });
     } catch (err) {
       setPlanIcsMsg({ ok: false, text: err?.message || '导出失败' });
@@ -384,12 +385,9 @@ export default function WeekView({
         if (prefs.sleepMinHours != null) qs.set('minSleep', String(prefs.sleepMinHours));
       }
       const url = `${origin}/api/calendar/plan.ics?${qs.toString()}`;
-      if (navigator?.clipboard?.writeText) {
-        await navigator.clipboard.writeText(url);
-        setPlanIcsMsg({ ok: true, text: '已复制本地日历订阅地址' });
-      } else {
-        setPlanIcsMsg({ ok: true, text: url });
-      }
+      const ok = await copyText(url);
+      if (ok) setPlanIcsMsg({ ok: true, text: '已复制本地日历订阅地址' });
+      else setPlanIcsMsg({ ok: false, text: `复制失败，请手动复制：${url}` });
     } catch {
       setPlanIcsMsg({ ok: false, text: '复制失败' });
     }

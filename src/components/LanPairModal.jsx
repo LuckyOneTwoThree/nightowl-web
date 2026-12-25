@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { generateQrMatrix } from '../lib/qr-svg.js';
+import { copyText as copyToClipboard } from '../lib/clipboard.js';
 import { useDialogFocus } from '../hooks/useDialogFocus.js';
 import { Button, Chip, Meta } from './atoms.jsx';
 import { IconClose } from './icons.jsx';
@@ -79,15 +80,9 @@ export default function LanPairModal({
   const expired = Boolean(session?.active && session?.expiresAt && remainingSec === 0);
 
   const copyText = async (text, label) => {
-    try {
-      if (navigator?.clipboard?.writeText) {
-        await navigator.clipboard.writeText(text);
-        setCopied(`已复制${label}`);
-        setTimeout(() => setCopied(null), 2500);
-      }
-    } catch {
-      setCopied('复制失败');
-    }
+    const ok = await copyToClipboard(text);
+    setCopied(ok ? `已复制${label}` : '复制失败，请手动选择文本复制');
+    setTimeout(() => setCopied(null), 2500);
   };
 
   return (
