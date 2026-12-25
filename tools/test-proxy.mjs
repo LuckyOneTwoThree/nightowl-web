@@ -149,12 +149,12 @@ console.log('一、安全边界');
   ok('健康检查回报监听地址', String(j.listening).startsWith('127.0.0.1'), j.listening);
 }
 
-/** 用原生 http 发请求：方便精确设置 Origin（fetch 不保证放行该头）。 */
-const rawGet = (url, origin) =>
+/** 用原生 http 发请求：方便精确设置 Origin / Sec-Fetch-Site（fetch 不保证放行这些头）。 */
+const rawRequest = (url, { method = 'GET', headers = {} } = {}) =>
   new Promise(resolve => {
     const u = new URL(url);
     const req = http.request(
-      { hostname: u.hostname, port: u.port, path: u.pathname + u.search, method: 'GET', headers: { origin } },
+      { hostname: u.hostname, port: u.port, path: u.pathname + u.search, method, headers },
       res => {
         let body = '';
         res.on('data', c => (body += c));
@@ -164,6 +164,7 @@ const rawGet = (url, origin) =>
     req.on('error', e => resolve({ status: 0, body: String(e) }));
     req.end();
   });
+const rawGet = (url, origin) => rawRequest(url, { headers: { origin } });
 
 {
   const r = await rawGet(P(`${ORIGIN}/master.m3u8`), 'https://evil.example.com');
@@ -173,6 +174,31 @@ const rawGet = (url, origin) =>
 {
   const r = await rawGet(P(`${ORIGIN}/master.m3u8`), 'http://127.0.0.1:5173');
   ok('实际 GET 带本机回环 Origin → 放行（200）', r.status === 200 && r.body.includes('/api/proxy?url='), String(r.status));
+}
+
+{
+  // 外部网页 <img>/<video> 跨站 GET 不带 Origin，但会带 Sec-Fetch-Site: cross-site
+  const r = await rawRequest(P(`${ORIGIN}/master.m3u8`), {
+    headers: { 'sec-fetch-site': 'cross-site' }
+  });
+  ok('★ 实际 GET 带 Sec-Fetch-Site: cross-site（无 Origin）→ 403',
+    r.status === 403 && r.body.includes('cross-site'), `${r.status} ${r.body.slice(0, 80)}`);
+
+  const rPost = await rawRequest(P(`${ORIGIN}/master.m3u8`), {
+    method: 'POST',
+    headers: { 'sec-fetch-site': 'cross-site' }
+  });
+  ok('★ 实际 POST 带 Sec-Fetch-Site: cross-site → 403', rPost.status === 403, String(rPost.status));
+
+  const rOpt = await rawRequest(P(`${ORIGIN}/master.m3u8`), {
+    method: 'OPTIONS',
+    headers: { 'sec-fetch-site': 'cross-site' }
+  });
+  ok('★ OPTIONS 预检带 Sec-Fetch-Site: cross-site → 403', rOpt.status === 403, String(rOpt.status));
+
+  // 非浏览器客户端（curl / 本机脚本）不带 Sec-Fetch-Site，必须保持可用
+  const rPlain = await rawRequest(P(`${ORIGIN}/master.m3u8`));
+  ok('无 Sec-Fetch-Site 的非浏览器客户端仍可用（200）', rPlain.status === 200, String(rPlain.status));
 }
 
 {

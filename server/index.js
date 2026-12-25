@@ -448,11 +448,8 @@ export function createServer(rules = loadRules(), log = console, deps = {}) {
       /* ---------------- 流代理 ---------------- */
       if (pathname === '/api/proxy') {
         if (req.method === 'OPTIONS') {
-          // 只放行本机回环来源；外部来源的预检直接拒绝，actual request 也就发不出来
-          if (req.headers.origin && !allowedLocalOrigin(req, rules)) {
-            sendJSON(res, 403, { error: '来源不在允许列表（仅允许本机回环来源）' });
-            return;
-          }
+          // 只放行本机回环来源；外部来源或跨站预检直接拒绝，actual request 也就发不出来
+          if (rejectForeignOrigin(req, res, { blockCrossSiteFetch: true })) return;
           // 允许的头取自转发白名单 + POST body 需要的 content-type，不再无脑回 *
           const acah = [...(rules.proxy?.forwardHeaders || []), 'content-type']
             .map(h => h.toLowerCase())
@@ -468,10 +465,10 @@ export function createServer(rules = loadRules(), log = console, deps = {}) {
           res.end();
           return;
         }
-        // 实际 GET/POST 同样校验来源：此前只有 OPTIONS 校验，外部网页虽然读不到
-        // 响应体（ACAO 受限），但仍能驱动代理流量、占用并发槽。同源 / 非浏览器
-        // 请求不带 Origin，照旧放行。
-        if (rejectForeignOrigin(req, res)) return;
+        // 实际 GET/POST 同样校验来源：外部网页虽然读不到响应体（ACAO 受限），
+        // 但无 Origin 的 <img>/<video> 跨站 GET 仍会带 Sec-Fetch-Site: cross-site，
+        // 不拦就能驱动代理流量、占用并发槽。同源 / 非浏览器请求不带该头，照旧放行。
+        if (rejectForeignOrigin(req, res, { blockCrossSiteFetch: true })) return;
         await proxy.handle(searchParams, req, res);
         return;
       }
