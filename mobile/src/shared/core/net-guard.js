@@ -63,6 +63,27 @@ function isIpv6(s) {
   return parts.length === 2 ? count < 8 : count === 8;
 }
 
+/** 把已规范化的 IPv6 展开为 8 个 16 位整数（兼容 :: 压缩与内嵌 IPv4） */
+function ipv6Hextets(ip) {
+  const [headRaw, tailRaw] = ip.split('::');
+  const expandV4 = arr => {
+    if (!arr.length) return arr;
+    const last = arr[arr.length - 1];
+    if (!last.includes('.')) return arr;
+    const v4 = last.split('.').map(Number);
+    return [
+      ...arr.slice(0, -1),
+      ((v4[0] << 8) | v4[1]).toString(16),
+      ((v4[2] << 8) | v4[3]).toString(16)
+    ];
+  };
+  const head = expandV4(headRaw ? headRaw.split(':') : []);
+  const tail = expandV4(tailRaw ? tailRaw.split(':') : []);
+  const missing = 8 - head.length - tail.length;
+  const full = tailRaw !== undefined ? [...head, ...Array(Math.max(0, missing)).fill('0'), ...tail] : head;
+  return full.map(h => parseInt(h, 16));
+}
+
 /**
  * 校验已解析的 IP 地址是否属于公网单播地址（防 DNS Rebinding / 域名指回内网）
  */
@@ -84,6 +105,7 @@ export function isPublicIp(rawIp) {
     if (a === 198 && (b === 18 || b === 19)) return false;
     if (a === 198 && b === 51 && parts[2] === 100) return false;
     if (a === 203 && b === 0 && parts[2] === 113) return false;
+    if (a === 192 && b === 88 && parts[2] === 99) return false; // 6to4 relay anycast
     if (a >= 224) return false;
     return true;
   }
@@ -102,14 +124,25 @@ export function isPublicIp(rawIp) {
       }
       return false;
     }
-    if (ip.startsWith('64:ff9b::') || ip.startsWith('64:ff9b:1::') || ip.startsWith('100::')) {
-      return false;
+    // 其余以 :: 开头的地址（IPv4-compatible 等已废弃段）一律拒绝
+    if (ip.startsWith('::')) return false;
+    const h = ipv6Hextets(ip);
+    if (h.length !== 8 || h.some(n => !Number.isFinite(n))) return false;
+    const [h0, h1] = h;
+    if (h0 === 0x2002) return false; // 2002::/16 6to4
+    if (h0 === 0x2001) {
+      if (h1 === 0x0000) return false; // 2001::/32 Teredo
+      if (h1 === 0x0002 && h[2] === 0) return false; // 2001:2::/48 benchmarking
+      if ((h1 & 0xfff0) === 0x0010) return false; // 2001:10::/28 ORCHID
+      if ((h1 & 0xfff0) === 0x0020) return false; // 2001:20::/28 ORCHIDv2
+      if (h1 === 0x0db8) return false; // 2001:db8::/32 documentation
     }
-    const firstHextet = parseInt(ip.split(':')[0] || '0', 16);
-    if ((firstHextet & 0xfe00) === 0xfc00) return false; // fc00::/7 ULA
-    if ((firstHextet & 0xffc0) === 0xfe80) return false; // fe80::/10 link-local
-    if ((firstHextet & 0xff00) === 0xff00) return false; // ff00::/8 multicast
-    if (ip.startsWith('2001:db8:') || ip.startsWith('2001:0db8:')) return false;
+    if (h0 === 0x3fff && (h1 & 0xf000) === 0) return false; // 3fff::/20 documentation
+    if (h0 === 0x0064 && h1 === 0xff9b) return false; // 64:ff9b::/96 & 64:ff9b:1::/48 NAT64
+    if (h0 === 0x0100 && h1 === 0 && h[2] === 0 && h[3] === 0) return false; // 100::/64 discard
+    if ((h0 & 0xfe00) === 0xfc00) return false; // fc00::/7 ULA
+    if ((h0 & 0xffc0) === 0xfe80) return false; // fe80::/10 link-local
+    if ((h0 & 0xff00) === 0xff00) return false; // ff00::/8 multicast
     return true;
   }
   return false;

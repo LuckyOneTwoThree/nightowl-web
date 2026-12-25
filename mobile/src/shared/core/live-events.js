@@ -67,9 +67,9 @@ export function eventSummary(ev, match) {
   return `${team}${label}`;
 }
 
-/** 轮询去重键：同一事件在多次响应里必须稳定 */
+/** 轮询去重键：同一事件在多次响应里必须稳定（不依赖可能含比分的原始文本） */
 export function eventKey(ev) {
-  return `${ev?.clock || ''}|${ev?.type || ''}|${ev?.text || ''}`;
+  return `${ev?.clock || ''}|${ev?.type || ''}|${ev?.side || ''}`;
 }
 
 /** 值得系统通知的事件：进球/乌龙/红牌/点球；黄牌和 VAR 太吵，不进通知 */
