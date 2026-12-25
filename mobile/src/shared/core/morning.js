@@ -11,8 +11,15 @@ import { queueWithMatches } from './queue.js';
 
 const DAY_MS = 86400000;
 
+function toTs(now) {
+  if (now instanceof Date) return now.getTime();
+  return typeof now === 'number' ? now : NaN;
+}
+
 function beijingMinutes(now) {
-  const d = new Date(Number(now) + 8 * 3600000);
+  const t = toTs(now);
+  if (!Number.isFinite(t)) return NaN;
+  const d = new Date(t + 8 * 3600000);
   return d.getUTCHours() * 60 + d.getUTCMinutes();
 }
 
@@ -29,6 +36,7 @@ function effectiveWakeTime(now, wakeTime, options = {}) {
 }
 
 export function isMorningDigestWindow(now, wakeTime, options = {}) {
+  if (!Number.isFinite(toTs(now))) return false;
   const wake = parseClockTime(effectiveWakeTime(now, wakeTime, options));
   if (wake == null) return false;
   const mins = beijingMinutes(now);
@@ -38,14 +46,17 @@ export function isMorningDigestWindow(now, wakeTime, options = {}) {
 /** 早晨看到的「昨晚」；07:30 打开时是前一个夜猫日 */
 export function morningDigestNight(now) {
   // 凌晨 00:00–06:00 仍属于「当前夜猫日」；其余时间才是前一个夜猫日。
-  const d = new Date(Number(now) + 8 * 3600000);
+  const t = toTs(now);
+  if (!Number.isFinite(t)) return '';
+  const d = new Date(t + 8 * 3600000);
   const hours = d.getUTCHours();
-  return hours < 6 ? nightOf(now) : nightOf(Number(now) - DAY_MS);
+  return hours < 6 ? nightOf(t) : nightOf(t - DAY_MS);
 }
 
 export function getMorningDigest(queue, fixtures, now, wakeTime, options = {}) {
   const force = options.force === true;
   const night = morningDigestNight(now);
+  if (!night) return { night: '', items: [], canShow: false };
   if (!force && !isMorningDigestWindow(now, wakeTime, { ...options, night })) {
     return { night, items: [], canShow: false };
   }

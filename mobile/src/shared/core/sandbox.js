@@ -43,6 +43,7 @@ export function canSimulateMatch(match) {
     const r = Number(match.r);
     if (!Number.isFinite(r) || r < 1 || r > UCL_LEAGUE_PHASE_MAX_ROUND) return false;
   }
+  if (match.tbd) return false;
   if (match.st === 'pp') return false;
   if (isFinished(match)) return false;
   return true;
@@ -66,7 +67,11 @@ function summarizeTeamDelta(teamId, baseRows, simRows, isUcl) {
     const eighth = simRows[UCL_ZONES.direct - 1];
     if (rankAfter <= UCL_ZONES.direct) {
       const ninth = simRows[UCL_ZONES.direct];
-      lineNote = ninth ? `领先第9名 ${Math.max(0, after.points - ninth.points)} 分` : '前8直通区';
+      if (!ninth) lineNote = '前8直通区';
+      else {
+        const gap = Math.max(0, after.points - ninth.points);
+        lineNote = gap === 0 ? '与第9名同分' : `领先第9名 ${gap} 分`;
+      }
     } else if (eighth) {
       const gap = Math.max(0, eighth.points - after.points);
       lineNote = gap === 0 ? '与前8同分' : `距前8 ${gap} 分`;

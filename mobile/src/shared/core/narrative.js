@@ -172,6 +172,7 @@ export function narrativeOf(match, ev, storylines) {
   // 与宿敌重复时不叠加（曼市德比本身已是六强内战）
   else if (isBigSixClash(match)) l2.push(`${leagueName(match.l)} 六强内战`);
   if (ev?.stakes?.headline) l2.push(ev.stakes.headline);
+  if (ev?.keyNode) l2.push('故事线关键节点');
   // 关注球队只由调用方传入的 ev 决定；缺 ev 时不臆测（避免把「未配置」写成「关注」）
   if (ev?.isFollowed) l2.push('关注球队出战');
   const stories = storylinesOf(match, storylines);
@@ -217,6 +218,7 @@ export function weekDistributionAdvice(days) {
 
   const heavy = days.filter(d => d.cost >= 3.5);
   const light = days.filter(d => d.cost <= 1.0);
+  const mid = days.filter(d => d.cost > 1.0 && d.cost < 3.5);
 
   if (!heavy.length) {
     return `本周没有需要熬夜的场次，全部落在 S0–S2 区间`;
@@ -227,7 +229,7 @@ export function weekDistributionAdvice(days) {
     return `本周重度档覆盖 ${heavy.length} 天（${heavyStr}），建议只保留 1–2 个主看夜，其余用零成本场或回放代替`;
   }
   if (light.length) {
-    return `本周重度档集中在 ${heavyStr}；其余晚间为 S0–S1 低档，可从容安排`;
+    return `本周重度档集中在 ${heavyStr}；其余晚间为 ${mid.length ? 'S0–S2' : 'S0–S1'} 低档，可从容安排`;
   }
   return `本周重度档集中在 ${heavyStr}，注意分配精力`;
 }

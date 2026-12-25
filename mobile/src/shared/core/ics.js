@@ -13,7 +13,7 @@
  *   同时因为中国自 1991 年起无夏令时，VTIMEZONE 可以写死 +0800，不需要切换规则。
  */
 
-import { MATCH_DURATION_MS, tierOf, ts } from './engine.js';
+import { MATCH_DURATION_MS, nightOf, owlDay, tierOf, ts } from './engine.js';
 import { bjClock } from './format.js';
 import { sleepLedger, stopLossAt } from './sleep.js';
 import { teamName, leagueName } from '../data/index.js';
@@ -30,7 +30,7 @@ export function escapeText(value) {
     .replace(/\\/g, '\\\\')
     .replace(/;/g, '\\;')
     .replace(/,/g, '\\,')
-    .replace(/\r?\n/g, '\\n');
+    .replace(/\r\n|\r|\n/g, '\\n');
 }
 
 /**
@@ -151,10 +151,13 @@ export function buildEvent({ match, startTs, durationMs = MATCH_DURATION_MS, ext
  */
 export function buildIcs({ matches = [], reminderMinutes = 30, now = Date.now(), calendarName = '夜猫看台' } = {}) {
   const events = [];
-  for (const m of matches) {
+  const seen = new Set();
+  for (const m of matches || []) {
+    if (!m || !m.id || m.tbd || m.st !== 'sched' || seen.has(m.id)) continue;
     const start = ts(m.t);
     if (!Number.isFinite(start)) continue;
     if (start <= now) continue; // 已开赛 / 已结束不导出
+    seen.add(m.id);
     events.push(...buildEvent({ match: m, startTs: start }, now, reminderMinutes));
   }
   if (!events.length) {
@@ -263,8 +266,8 @@ export function selectIcsMatches(matches, { range = 'tonight', nowTs = Date.now(
   });
 
   if (range === 'tonight') {
-    const night = nightOfTs(nowTs);
-    return pool.filter(m => owlDayOf(m.t) === night);
+    const night = nightOf(nowTs);
+    return pool.filter(m => owlDay(m.t) === night);
   }
   if (range === 'week') {
     if (weekIds instanceof Set) return pool.filter(m => weekIds.has(m.id));
@@ -274,7 +277,7 @@ export function selectIcsMatches(matches, { range = 'tonight', nowTs = Date.now(
     }
     if (!weekStartStr) return [];
     const days = weekDayList(weekStartStr);
-    return pool.filter(m => days.includes(owlDayOf(m.t)));
+    return pool.filter(m => days.includes(owlDay(m.t)));
   }
   if (range === 'followed') {
     const followed = new Set(followedTeams || []);
@@ -285,25 +288,6 @@ export function selectIcsMatches(matches, { range = 'tonight', nowTs = Date.now(
     );
   }
   return [];
-}
-
-/** 夜猫日：北京时间 06:00 前归前一夜（与 engine.owlDay 同口径，这里独立实现避免循环依赖） */
-function owlDayOf(t) {
-  const parts = String(t || '').split('T');
-  const hm = (parts[1] || '00:00').split(':');
-  let day = parts[0];
-  if (Number(hm[0]) < 6) {
-    const p = day.split('-');
-    const d = new Date(Date.UTC(Number(p[0]), Number(p[1]) - 1, Number(p[2])) - 86400000);
-    day = `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
-  }
-  return day;
-}
-
-function nightOfTs(ms) {
-  const bj = new Date(Number(ms) + 8 * 3600000);
-  const shifted = bj.getUTCHours() < 6 ? new Date(bj.getTime() - 86400000) : bj;
-  return `${shifted.getUTCFullYear()}-${pad2(shifted.getUTCMonth() + 1)}-${pad2(shifted.getUTCDate())}`;
 }
 
 function weekDayList(weekStartStr) {

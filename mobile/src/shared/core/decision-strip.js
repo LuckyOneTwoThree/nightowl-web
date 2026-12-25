@@ -15,7 +15,7 @@
  *   · 睡眠账本未启用时 costMinutes 一律为 null，不伪造 0
  */
 
-import { MATCH_DURATION_MS, ts } from './engine.js';
+import { isFinished, MATCH_DURATION_MS, ts } from './engine.js';
 import { sleepLedger, sleepProfileFromPrefs } from './sleep.js';
 
 export const DECISION_VERDICT = Object.freeze({
@@ -108,7 +108,7 @@ export function decisionStrip({
   spoilerFree = false,
   revealed = false
 } = {}) {
-  const resultHidden = spoilerFree && !revealed && match?.st === 'done';
+  const resultHidden = spoilerFree && !revealed && isFinished(match);
   const base = {
     verdict: DECISION_VERDICT.UNKNOWN,
     reason: DECISION_REASON.INVALID,

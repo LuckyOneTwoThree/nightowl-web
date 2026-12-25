@@ -21,9 +21,16 @@ export function hasRevealed(revealed, id) {
   return !!revealed[id];
 }
 
-/** 比分是否允许显示：关掉防剧透，或该场已经揭晓 */
-export function isScoreVisible(spoilerFree, revealed) {
-  return !spoilerFree || !!revealed;
+/**
+ * 比分是否允许显示：关掉防剧透，或该场已经揭晓。
+ * revealed 可以是该场的布尔揭晓状态，也可以是 Set/Array/object 集合（此时需传 id）。
+ * 传集合但不传 id 时按「未揭晓」处理，避免把非空集合误当成恒真。
+ */
+export function isScoreVisible(spoilerFree, revealed, id) {
+  if (!spoilerFree) return true;
+  if (typeof revealed === 'boolean') return revealed;
+  if (id != null) return hasRevealed(revealed, id);
+  return false;
 }
 
 /**
@@ -82,7 +89,7 @@ export const WATCH_HINT_LEVEL = Object.freeze({
  * 1/2/3 球一律不返回提示，避免用户从分档反推总进球区间。
  */
 export function completedWatchHint(match, _ev = null) {
-  if (!match || match.st !== 'done' || typeof match.sc !== 'string') return null;
+  if (!match || !isFinished(match) || typeof match.sc !== 'string') return null;
   const parsed = match.sc.trim().match(/^(\d+)\s*[-:]\s*(\d+)$/);
   if (!parsed) return null;
 

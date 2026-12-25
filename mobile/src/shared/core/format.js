@@ -39,10 +39,16 @@ export function bjDate(ts = Date.now()) {
   return `${p.y}-${pad2(p.m)}-${pad2(p.d)}`;
 }
 
-/** 墙钟日期串 → "周六" */
+/** 墙钟日期串 → "周六"；非法输入返回 '—' */
 export function weekdayOf(dateStr) {
-  const [y, m, d] = String(dateStr).split('-').map(Number);
-  return WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
+  const matched = String(dateStr ?? '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!matched) return '—';
+  const y = Number(matched[1]);
+  const m = Number(matched[2]);
+  const d = Number(matched[3]);
+  const date = new Date(Date.UTC(y, m - 1, d));
+  if (date.getUTCFullYear() !== y || date.getUTCMonth() !== m - 1 || date.getUTCDate() !== d) return '—';
+  return WEEKDAYS[date.getUTCDay()];
 }
 
 /** "2026-08-16T01:30" → "01:30" */
@@ -55,16 +61,22 @@ export function datePart(t) {
   return String(t || '').split('T')[0];
 }
 
-/** 墙钟日期串 → "9月12日" */
+/** 墙钟日期串 → "9月12日"；非法输入返回 '—' */
 export function zhDate(dateStr) {
-  const [, m, d] = String(dateStr).split('-').map(Number);
+  const matched = String(dateStr ?? '').match(/^\d{4}-(\d{2})-(\d{2})$/);
+  if (!matched) return '—';
+  const m = Number(matched[1]);
+  const d = Number(matched[2]);
+  if (m < 1 || m > 12 || d < 1 || d > 31) return '—';
   return `${m}月${d}日`;
 }
 
-/** 睡眠成本展示："3.5h" / "0h" */
+/** 睡眠成本展示："3.5h" / "0h"；非法输入安全降级为 "0h" */
 export function hmCost(cost) {
   if (!cost) return '0h';
-  return `${Number(cost).toFixed(1).replace(/\.0$/, '')}h`;
+  const value = Number(cost);
+  if (!Number.isFinite(value)) return '0h';
+  return `${value.toFixed(1).replace(/\.0$/, '')}h`;
 }
 
 /**
@@ -91,9 +103,11 @@ export function formatMinuteOfDay(minutes) {
   return `${pad2(Math.floor(normalized / 60))}:${pad2(normalized % 60)}`;
 }
 
-/** 秒数 → "00:14:32" */
+/** 秒数 → "00:14:32"；非法输入返回 "--:--:--" */
 export function hmsFromSeconds(total) {
-  const s = Math.max(0, Math.floor(total));
+  const value = Number(total);
+  if (!Number.isFinite(value)) return '--:--:--';
+  const s = Math.max(0, Math.floor(value));
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
   return `${pad2(h)}:${pad2(m)}:${pad2(s % 60)}`;

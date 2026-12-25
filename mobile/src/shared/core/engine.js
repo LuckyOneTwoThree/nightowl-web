@@ -43,11 +43,29 @@ export function parseMin(t) {
   return Number.isFinite(hh) && Number.isFinite(mm) ? hh * 60 + mm : NaN;
 }
 
-export function dateOf(t) { return t.split('T')[0]; }
+/** 共享比分解析：接受 "2-1" / "2 - 1" / "2:1" 与 [2, 1]；非法返回 null */
+export function parseScore(sc) {
+  if (Array.isArray(sc) && sc.length === 2) {
+    const h = Number(sc[0]);
+    const a = Number(sc[1]);
+    if (Number.isInteger(h) && Number.isInteger(a) && h >= 0 && a >= 0) return { h, a };
+    return null;
+  }
+  if (typeof sc !== 'string') return null;
+  const matched = sc.trim().match(/^(\d+)\s*[-:]\s*(\d+)$/);
+  if (!matched) return null;
+  return { h: Number(matched[1]), a: Number(matched[2]) };
+}
+
+export function dateOf(t) {
+  const matched = String(t ?? '').match(/^(\d{4}-\d{2}-\d{2})(?:T|$)/);
+  return matched ? matched[1] : '';
+}
 
 /** 夜猫口径「展示日」：北京时间 00:00–06:00 的场次归属前一晚 */
 export function owlDay(t) {
-  const f = String(t || '').split('T');
+  if (!Number.isFinite(ts(t))) return '';
+  const f = String(t).split('T');
   const hm = (f[1] || '00:00').split(':');
   let day = f[0];
   if (Number(hm[0]) < 6) {
@@ -61,6 +79,7 @@ export function owlDay(t) {
 /** 夜猫口径「今日」：设备时区无关 */
 export function nightOf(now) {
   const t = (now instanceof Date) ? now.getTime() : Number(now);
+  if (!Number.isFinite(t)) return '';
   let bj = new Date(t + 8 * 3600000);
   if (bj.getUTCHours() < 6) bj = new Date(bj.getTime() - 86400000);
   return bj.getUTCFullYear() + '-' + pad2(bj.getUTCMonth() + 1) + '-' + pad2(bj.getUTCDate());
@@ -78,8 +97,8 @@ export const TIERS = [
 
 export function sleepTier(t) {
   const m = parseMin(t);
-  // 时间不可解析时给最轻档而不是抛异常；validateFixtures 会在落库前拦截这类脏数据。
-  if (!Number.isFinite(m)) return TIERS[1];
+  // 时间不可解析时给最轻档（S0 零成本）而不是抛异常；validateFixtures 会在落库前拦截这类脏数据。
+  if (!Number.isFinite(m)) return TIERS[0];
   if (m <= 30) return TIERS[1];            // 00:00–00:30 → S1
   if (m <= 150) return TIERS[2];           // 00:30–02:30 → S2
   if (m < 240) return TIERS[3];            // 02:30–04:00 → S3
@@ -89,7 +108,7 @@ export function sleepTier(t) {
 }
 
 /** 档位唯一入口：运行时从 m.t 计算，不读数据中的静态档位字段 */
-export function tierOf(match) { return sleepTier(match.t); }
+export function tierOf(match) { return sleepTier(match?.t); }
 
 // ---------- 比赛状态 ----------
 
@@ -104,7 +123,7 @@ export function matchState(m, nowTs) {
   if (!m) return 'sched';
   if (isFinished(m)) return 'finished';
   if (m.st === 'pp') return 'pp';
-  const now = nowTs || Date.now();
+  const now = nowTs instanceof Date ? nowTs.getTime() : (Number.isFinite(nowTs) ? nowTs : Date.now());
   const kickTs = ts(m.t);
   if (isNaN(kickTs)) return m.st || 'sched';
   if (now < kickTs) return 'sched';
@@ -115,20 +134,36 @@ export function matchState(m, nowTs) {
 // ---------- 北京时区日历工具 ----------
 
 export function bjDateStr(t) {
-  const b = new Date(t + 8 * 3600000);
+  const n = t instanceof Date ? t.getTime() : Number(t);
+  if (!Number.isFinite(n)) return '';
+  const b = new Date(n + 8 * 3600000);
   return b.getUTCFullYear() + '-' + pad2(b.getUTCMonth() + 1) + '-' + pad2(b.getUTCDate());
 }
 
 export function mondayOfWall(ds) {
-  const f = String(ds || '').split('-');
-  const wall = Date.UTC(Number(f[0]), Number(f[1]) - 1, Number(f[2]));
-  const wd = new Date(wall).getUTCDay();
+  const matched = String(ds ?? '').match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!matched) return '';
+  const y = Number(matched[1]);
+  const m = Number(matched[2]);
+  const d = Number(matched[3]);
+  const wall = Date.UTC(y, m - 1, d);
+  const check = new Date(wall);
+  if (
+    !Number.isFinite(wall) ||
+    check.getUTCFullYear() !== y ||
+    check.getUTCMonth() !== m - 1 ||
+    check.getUTCDate() !== d
+  ) {
+    return '';
+  }
+  const wd = check.getUTCDay();
   const mon = new Date(wall - ((wd + 6) % 7) * 86400000);
   return mon.getUTCFullYear() + '-' + pad2(mon.getUTCMonth() + 1) + '-' + pad2(mon.getUTCDate());
 }
 
 export function weekStartBJ(nowTs) {
   const str = mondayOfWall(bjDateStr(nowTs));
+  if (!str) return { str: '', ts: NaN };
   const f = str.split('-');
   return { str, ts: Date.UTC(Number(f[0]), Number(f[1]) - 1, Number(f[2])) - 8 * 3600000 };
 }
@@ -188,19 +223,29 @@ export function heroTierOf(index) {
 // ---------- 星级判据 ----------
 
 export function rivalryOf(match, rivalries) {
-  return (rivalries || []).find(r => r.pair.indexOf(match.h) >= 0 && r.pair.indexOf(match.a) >= 0);
+  if (!match) return undefined;
+  return (Array.isArray(rivalries) ? rivalries : []).find(
+    r => Array.isArray(r?.pair) && r.pair.indexOf(match.h) >= 0 && r.pair.indexOf(match.a) >= 0
+  );
 }
 
 export function isBigSixClash(match) {
+  if (!match) return false;
   return BIG_SIX.indexOf(match.h) >= 0 && BIG_SIX.indexOf(match.a) >= 0;
 }
 
 export function storylinesOf(match, storylines) {
-  return (storylines || []).filter(s => s.status !== 'draft' && s.nodes.indexOf(match.id) >= 0);
+  if (!match) return [];
+  return (Array.isArray(storylines) ? storylines : []).filter(
+    s => s && s.status !== 'draft' && Array.isArray(s.nodes) && s.nodes.indexOf(match.id) >= 0
+  );
 }
 
 export function isKeyNode(match, storylines) {
-  return (storylines || []).some(s => (s.keyNodes || []).indexOf(match.id) >= 0);
+  if (!match) return false;
+  return (Array.isArray(storylines) ? storylines : []).some(
+    s => Array.isArray(s?.keyNodes) && s.keyNodes.indexOf(match.id) >= 0
+  );
 }
 
 /**
@@ -208,7 +253,8 @@ export function isKeyNode(match, storylines) {
  * 注意：followedLeagues 必须显式传入，不存在任何全局兜底
  */
 export function evaluate(match, recMap, rivalries, storylines, followed, followedLeagues, opts = {}) {
-  followed = followed || [];
+  if (!match) return null;
+  followed = Array.isArray(followed) ? followed : [];
   followedLeagues = Array.isArray(followedLeagues) ? followedLeagues : [];
   const rec = recMap && recMap[match.id];
   const stories = storylinesOf(match, storylines);
@@ -259,21 +305,23 @@ export function evaluate(match, recMap, rivalries, storylines, followed, followe
 // ---------- 夜猫指数 ----------
 
 export function storyBonus(ev, w = DEFAULT_WEIGHTS) {
+  if (!ev) return 0;
   if (ev.keyNode) return w.storyBonusKeyNode;
-  if (ev.storyIds.length) return w.storyBonusStory;
+  if (Array.isArray(ev.storyIds) && ev.storyIds.length) return w.storyBonusStory;
   return 0;
 }
 
 export function followedBonus(ev, w = DEFAULT_WEIGHTS) {
-  return ev.isFollowed ? w.followedBonus : 0;
+  return ev?.isFollowed ? w.followedBonus : 0;
 }
 
 /** 铁律一：仅当已选关注联赛 < 6 时给予加成 */
 export function leagueBonus(ev, w = DEFAULT_WEIGHTS) {
-  return (ev.isLeagueFollowed && ev.followedLeaguesCount < 6) ? w.leagueBonus : 0;
+  return ev?.isLeagueFollowed && ev.followedLeaguesCount < 6 ? w.leagueBonus : 0;
 }
 
 export function owlIndex(ev, match, w = DEFAULT_WEIGHTS) {
+  if (!ev || !match) return 0;
   const watch = w.watchCost || 0;
   const weight = ev.star * 10 + storyBonus(ev, w) + followedBonus(ev, w) + leagueBonus(ev, w);
   return weight / (1 + tierOf(match).cost + watch);
@@ -282,6 +330,7 @@ export function owlIndex(ev, match, w = DEFAULT_WEIGHTS) {
 // ---------- 今晚之选 ----------
 
 export function pickToday(matches, recMap, rivalries, storylines, followed, followedLeagues, w = DEFAULT_WEIGHTS, opts = {}) {
+  if (!Array.isArray(matches)) return { hero: null, extras: [] };
   const evs = matches
     .filter(m => m.st === 'sched' && !m.tbd)
     .map(m => {
@@ -320,7 +369,9 @@ export function pickToday(matches, recMap, rivalries, storylines, followed, foll
 
 /** 二维 DP，勿改一维滚动数组（pick 标记会被覆盖，无法回溯） */
 export function knapsack(entries, budgetHours, w = DEFAULT_WEIGHTS, capRatio = 1) {
-  const cap = Math.round(budgetHours * 2);
+  if (!Array.isArray(entries)) return [];
+  const safeBudget = Number.isFinite(budgetHours) ? Math.max(0, budgetHours) : 0;
+  const cap = Math.round(safeBudget * 2);
   let pool = entries;
   if (capRatio < 1) {
     const maxWt = capRatio * cap;
@@ -364,6 +415,7 @@ export function knapsack(entries, budgetHours, w = DEFAULT_WEIGHTS, capRatio = 1
  * 加时/点球的赛事若接入需另行标定。
  */
 export function exclusiveMatches(a, b) {
+  if (!a || !b) return false;
   const sa = ts(a.t), sb = ts(b.t);
   if (isNaN(sa) || isNaN(sb)) return false;
   return sa < sb + MATCH_DURATION_MS && sb < sa + MATCH_DURATION_MS;
@@ -378,6 +430,7 @@ export function exclusiveMatches(a, b) {
  * 入选场次的观看区间两两不重叠（加权区间调度，DP[i][c][x] 按结束时间转移）。
  */
 export function knapsackLimited(entries, budgetHours, w = DEFAULT_WEIGHTS, maxCount = 5, opts = {}) {
+  if (!Array.isArray(entries)) return [];
   /**
    * `followedBonusVal`：字典序择优化。
    *
@@ -391,9 +444,11 @@ export function knapsackLimited(entries, budgetHours, w = DEFAULT_WEIGHTS, maxCo
    * 但只跑一次 DP，不会再出现两段拼接的次优。
    */
   const followedBonusVal = Number(opts.followedBonusVal) || 0;
-  const cap = Math.round(budgetHours * 2);
+  const safeBudget = Number.isFinite(budgetHours) ? Math.max(0, budgetHours) : 0;
+  const cap = Math.round(safeBudget * 2);
   const n = entries.length;
-  const K = Math.min(maxCount, n);
+  const safeMaxCount = Number.isFinite(maxCount) ? Math.max(0, Math.trunc(maxCount)) : 0;
+  const K = Math.min(safeMaxCount, n);
   const NEG = -1e9;
 
   // 按结束时间排序（同结束按开始、再按 id，保证确定性）
@@ -468,7 +523,7 @@ export function knapsackLimited(entries, budgetHours, w = DEFAULT_WEIGHTS, maxCo
  * 单场成本不进入预算约束（成本为 0），因此这里只需要时间互斥和总权重最大。
  */
 export function intervalSchedule(entries, w = DEFAULT_WEIGHTS) {
-  if (!entries.length) return [];
+  if (!Array.isArray(entries) || !entries.length) return [];
 
   const items = entries.map(e => ({
     e,
@@ -516,6 +571,8 @@ export function intervalSchedule(entries, w = DEFAULT_WEIGHTS) {
  *   不传   → 默认 Date.now()（安全默认：调用方忘传也不会把已踢完的场次当可安排）。
  */
 export function planWeek(matches, recMap, rivalries, storylines, followed, budget, followedLeagues, opts = {}) {
+  matches = Array.isArray(matches) ? matches : [];
+  opts = opts && typeof opts === 'object' ? opts : {};
   const w = opts.weights || DEFAULT_WEIGHTS;
   const capRatio = opts.knapsackCapRatio == null ? 1 : opts.knapsackCapRatio;
   // ⚠️ opts.followedSoftGuarantee 从未接线：原设计是「关注球队软保底」（预算再紧也塞一场主队），
@@ -529,10 +586,11 @@ export function planWeek(matches, recMap, rivalries, storylines, followed, budge
   // ⚠️ 不能用 `budget || 4.0`：0 是**合法意图**（"本周一点都不熬"），但它 falsy，
   //    会被静默改成 4.0 —— 结果是滑杆拖到 0 又弹回 4，而偏好里存的其实还是 0，
   //    界面与存储各说各话。只对「非有限数」回落默认值。
-  budget = typeof budget === 'number' && Number.isFinite(budget) ? budget : 4.0;
+  budget = typeof budget === 'number' && Number.isFinite(budget) ? Math.max(0, budget) : 4.0;
 
   const eligible = matches.filter(m => {
-    if (m.st !== 'sched' || m.tbd) return false;
+    if (!m || m.st !== 'sched' || m.tbd) return false;
+    if (!Number.isFinite(ts(m.t))) return false;
     if (nowTs != null) {
       const kick = ts(m.t);
       if (!isNaN(kick) && nowTs >= kick + MATCH_DURATION_MS) return false; // 已结束（含未同步的假 sched）
@@ -674,6 +732,7 @@ export function planWeek(matches, recMap, rivalries, storylines, followed, budge
 // ---------- 雷区预警 ----------
 
 export function minefield(matches, recMap, rivalries, storylines, followed, followedLeagues, opts = {}) {
+  if (!Array.isArray(matches)) return [];
   return matches
     .filter(m => m.st === 'sched' && !m.tbd)
     .map(m => ({ m, ev: evaluate(m, recMap, rivalries, storylines, followed, followedLeagues, opts) }))
@@ -696,8 +755,10 @@ export function minefield(matches, recMap, rivalries, storylines, followed, foll
 // ---------- 下一场焦点战 ----------
 
 export function nextFocal(matches, recMap, rivalries, storylines, followed, nowTs, followedLeagues, opts = {}) {
+  if (!Array.isArray(matches)) return null;
+  const now = Number.isFinite(nowTs) ? nowTs : Date.now();
   const future = matches
-    .filter(m => m.st === 'sched' && !m.tbd && ts(m.t) > nowTs)
+    .filter(m => m && m.st === 'sched' && !m.tbd && ts(m.t) > now)
     .map(m => ({ m, ev: evaluate(m, recMap, rivalries, storylines, followed, followedLeagues, opts) }))
     .sort((a, b) => {
       if (b.ev.isLeagueFollowed !== a.ev.isLeagueFollowed && b.ev.star === a.ev.star) {

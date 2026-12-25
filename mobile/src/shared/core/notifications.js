@@ -33,21 +33,33 @@ export function prematchNotification(match, { isHero = false } = {}) {
   };
 }
 
-export function liveEventNotification(match, liveData, ev) {
+function scoreVisible(options) {
+  if (!options || typeof options !== 'object') return true;
+  if (options.spoilerFree !== true) return true;
+  return options.revealed === true;
+}
+
+export function liveEventNotification(match, liveData, ev, options = {}) {
   const label = EVENT_LABEL[ev?.type] || '事件';
   const h = liveData?.score?.h ?? '—';
   const a = liveData?.score?.a ?? '—';
+  const title = scoreVisible(options)
+    ? `${label} · ${teamName(match.h)} ${h}-${a} ${teamName(match.a)}`
+    : `${label} · ${teamName(match.h)} vs ${teamName(match.a)}`;
   return {
-    title: `${label} · ${teamName(match.h)} ${h}-${a} ${teamName(match.a)}`,
+    title,
     body: `${ev?.clock || ''} ${eventSummary(ev, match)}`.trim() || label
   };
 }
 
-export function fullTimeNotification(match, liveData) {
+export function fullTimeNotification(match, liveData, options = {}) {
   const h = liveData?.score?.h ?? '—';
   const a = liveData?.score?.a ?? '—';
+  const title = scoreVisible(options)
+    ? `终场 · ${teamName(match.h)} ${h}-${a} ${teamName(match.a)}`
+    : `终场 · ${teamName(match.h)} vs ${teamName(match.a)}`;
   return {
-    title: `终场 · ${teamName(match.h)} ${h}-${a} ${teamName(match.a)}`,
+    title,
     body: '比赛已结束，点击查看赛后回顾与集锦'
   };
 }

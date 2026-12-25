@@ -48,6 +48,10 @@ export function planSecondHalfCutIn(match, sleepProfile, nowTs = Date.now(), opt
   if (match.st !== 'sched') {
     return { eligible: false, reason: 'not-scheduled', matchId: match.id };
   }
+  const now = nowTs instanceof Date ? nowTs.getTime() : (typeof nowTs === 'number' ? nowTs : NaN);
+  if (!Number.isFinite(now)) {
+    return { eligible: false, reason: 'invalid-now', matchId: match.id };
+  }
 
   const min = parseMin(match.t);
   const kickoffAt = ts(match.t);
@@ -62,7 +66,7 @@ export function planSecondHalfCutIn(match, sleepProfile, nowTs = Date.now(), opt
   const alarmAt = cutInAt - WAKE_LEAD_MIN * MIN_MS;
   const endAt = kickoffAt + MATCH_DURATION_MS;
 
-  if (nowTs >= cutInAt) {
+  if (now >= cutInAt) {
     return {
       eligible: false,
       reason: 'past-cutin',
@@ -84,9 +88,9 @@ export function planSecondHalfCutIn(match, sleepProfile, nowTs = Date.now(), opt
   const defaultBedTs = night ? ts(`${night}T${bedtimeClock}`) : NaN;
   const rawBedTs = Number.isFinite(options.suggestedBedtimeTs) ? options.suggestedBedtimeTs : defaultBedTs;
   const suggestedBedtimeAt =
-    Number.isFinite(rawBedTs) && rawBedTs < alarmAt ? rawBedTs : Math.max(nowTs, kickoffAt - 60 * MIN_MS);
+    Number.isFinite(rawBedTs) && rawBedTs < alarmAt ? rawBedTs : Math.max(now, kickoffAt - 60 * MIN_MS);
 
-  const sleepStartAt = Math.min(alarmAt, Math.max(nowTs, suggestedBedtimeAt));
+  const sleepStartAt = Math.min(alarmAt, Math.max(now, suggestedBedtimeAt));
   const preSleepMinutes = Math.max(0, Math.round((alarmAt - sleepStartAt) / MIN_MS));
   const savedNightMinutes = Math.max(0, Math.round((alarmAt - kickoffAt) / MIN_MS));
 
@@ -114,6 +118,6 @@ export function planSecondHalfCutIn(match, sleepProfile, nowTs = Date.now(), opt
     savedNightMinutes,
     belowFloorAfterCutIn,
     minSleepHours: ledger.valid && ledger.ready ? ledger.profile.minSleep : null,
-    hoursUntilAlarm: Math.max(0, Math.round(((alarmAt - nowTs) / HOUR_MS) * 10) / 10)
+    hoursUntilAlarm: Math.max(0, Math.round(((alarmAt - now) / HOUR_MS) * 10) / 10)
   };
 }

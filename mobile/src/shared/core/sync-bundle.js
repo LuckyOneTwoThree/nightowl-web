@@ -88,10 +88,10 @@ export function buildSyncBundle(input = {}, nowTs = Date.now()) {
   return {
     version: SYNC_SCHEMA_VERSION,
     exportedAt,
-    prefsUpdatedAt: clampTimestamp(
-      Number.isFinite(safeInput.prefsUpdatedAt) ? safeInput.prefsUpdatedAt : exportedAt,
-      nowTs
-    ),
+    prefsUpdatedAt:
+      Number.isFinite(safeInput.prefsUpdatedAt) && safeInput.prefsUpdatedAt > 0
+        ? clampTimestamp(safeInput.prefsUpdatedAt, nowTs)
+        : null,
     prefs: sanitizePrefs(safeInput.prefs),
     weekOverridesUpdatedAt,
     weekUpdatedAtByWeek: sanitizeWeekUpdatedAtMap(safeInput.weekUpdatedAtByWeek, nowTs),
@@ -125,8 +125,8 @@ export function mergeSyncBundles(localRaw, remoteRaw, nowTs = Date.now()) {
   const remotePatch = extractValidPrefPatch(remoteRaw?.prefs);
 
   // 1. prefs 字段级安全合并（带未来时钟夹逼；缺失/非法字段不覆写对端既有配置）
-  const localPrefsTs = clampTimestamp(local.prefsUpdatedAt, nowTs);
-  const remotePrefsTs = clampTimestamp(remote.prefsUpdatedAt, nowTs);
+  const localPrefsTs = tsKnown(local.prefsUpdatedAt) ? clampTimestamp(local.prefsUpdatedAt, nowTs) : 0;
+  const remotePrefsTs = tsKnown(remote.prefsUpdatedAt) ? clampTimestamp(remote.prefsUpdatedAt, nowTs) : 0;
   const remoteNewerPrefs = remotePrefsTs > localPrefsTs;
   const mergedPrefs = { ...defaultPrefs(), ...localPatch };
   for (const key of ALLOWED_PREF_KEYS) {
@@ -141,7 +141,7 @@ export function mergeSyncBundles(localRaw, remoteRaw, nowTs = Date.now()) {
     }
   }
   const prefs = normalizePrefs(mergedPrefs, local.prefs);
-  const prefsUpdatedAt = Math.max(localPrefsTs, remotePrefsTs);
+  const prefsUpdatedAt = localPrefsTs > 0 || remotePrefsTs > 0 ? Math.max(localPrefsTs, remotePrefsTs) : null;
 
   // 2. weekOverridesByWeek（按 weekKey 细粒度 LWW；同时间戳时并集合并；支持重置墓碑传播）
   const weekKeys = new Set([

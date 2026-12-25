@@ -10,8 +10,8 @@
  *   · 国内前四/后三名是参考线，不代表官方资格规则
  */
 
-import { getFixtures } from '../data/index.js';
-import { isFinished, MATCH_DURATION_MS, ts } from './engine.js';
+import { fixturesMeta, getFixtures } from '../data/index.js';
+import { dateOf, isFinished, MATCH_DURATION_MS, parseScore, ts } from './engine.js';
 
 export const STANDINGS_LEAGUES = ['PL', 'PD', 'SA', 'BL', 'FL', 'UCL'];
 
@@ -24,11 +24,11 @@ export const DOMESTIC_ZONES = { top: 4, bottom: 3 };
 export const TIEBREAKER_NOTE =
   '同分按净胜球、进球数排序；未实现各国联赛/欧足联的完整同分规则。';
 
-function parseScore(sc) {
-  if (typeof sc !== 'string') return null;
-  const parts = sc.split('-').map(s => parseInt(s.trim(), 10));
-  if (parts.length !== 2 || parts.some(n => !Number.isFinite(n))) return null;
-  return { h: parts[0], a: parts[1] };
+function seasonRange(season) {
+  const matched = /^(\d{4})-(\d{2})$/.exec(String(season || ''));
+  if (!matched) return null;
+  const startYear = Number(matched[1]);
+  return { start: `${startYear}-07-01`, end: `${startYear + 1}-06-30` };
 }
 
 function ensureRow(map, teamId) {
@@ -189,6 +189,8 @@ export function computeStandings(league, allFixtures = null, opts = {}) {
   const supported = STANDINGS_LEAGUES.includes(league);
   const asOfTs = Number.isFinite(opts.asOfTs) ? opts.asOfTs : Infinity;
   const excludeIds = opts.excludeIds || null;
+  const season = opts.season !== undefined ? opts.season : fixturesMeta?.season;
+  const range = seasonRange(season);
   if (!supported) {
     return emptyTable(league, asOfTs, '该赛事不提供积分榜');
   }
@@ -209,11 +211,17 @@ export function computeStandings(league, allFixtures = null, opts = {}) {
       continue;
     }
 
+    const day = dateOf(match.t);
+    if (range && (!day || day < range.start || day > range.end)) continue;
+
     const kick = ts(match.t);
     if (!Number.isFinite(kick)) continue;
     // 只有「截止点之前已经结束」的赛果才算已知；先开球、后终场的比赛
     // 不能在旧比赛视图里提前出现。联赛赛制无加时，120min 是保守完赛近似。
     if (kick + MATCH_DURATION_MS > asOfTs) continue;
+
+    const score = parseScore(match.sc);
+    if (!score) continue;
 
     // 防剧透排除放在所有「本会计入」过滤之后：excludedCount 只统计
     // 真正影响积分却被隐藏的场次，UI 的「已排除 N 场」才不说谎。
@@ -221,9 +229,6 @@ export function computeStandings(league, allFixtures = null, opts = {}) {
       excludedCount += 1;
       continue;
     }
-
-    const score = parseScore(match.sc);
-    if (!score) continue;
 
     doneCount += 1;
     if (lastResultAt == null || kick > lastResultAt) lastResultAt = kick;
@@ -322,9 +327,11 @@ export function computeMatchStandings(match, allFixtures = null, opts = {}) {
   const historical = isFinished(match);
   const asOfTs = standingsCutoff(match, nowTs);
   const excludeIds = opts.excludeIds || null;
+  const uclRound = Number(match.r);
+  const uclRoundValid =
+    Number.isFinite(uclRound) && uclRound >= 1 && uclRound <= UCL_LEAGUE_PHASE_MAX_ROUND;
   const supported =
-    STANDINGS_LEAGUES.includes(match.l) &&
-    !(match.l === 'UCL' && Number(match.r) > UCL_LEAGUE_PHASE_MAX_ROUND);
+    STANDINGS_LEAGUES.includes(match.l) && !(match.l === 'UCL' && !uclRoundValid);
 
   if (!supported) {
     return {
@@ -339,7 +346,7 @@ export function computeMatchStandings(match, allFixtures = null, opts = {}) {
     };
   }
 
-  const table = computeStandings(match.l, allFixtures, { asOfTs, excludeIds });
+  const table = computeStandings(match.l, allFixtures, { asOfTs, excludeIds, season: opts.season });
   const home = table.rows.find(row => row.teamId === match.h) || null;
   const away = table.rows.find(row => row.teamId === match.a) || null;
 

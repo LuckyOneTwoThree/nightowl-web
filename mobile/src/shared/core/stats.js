@@ -50,7 +50,7 @@ export function computeTeamForm(teamId, currentMatch, allFixtures = null, limit 
   const teamDoneMatches = allFixtures.filter(
     m =>
       (m.h === teamId || m.a === teamId) &&
-      m.st === 'done' &&
+      isFinished(m) &&
       m.sc &&
       m.id !== currentMatch?.id &&
       !(excludeIds && excludeIds.has(m.id)) &&
@@ -121,7 +121,7 @@ export function computeSeasonStats(teamId, leagueCode, allFixtures = null, cutof
     m =>
       (m.h === teamId || m.a === teamId) &&
       m.l === leagueCode &&
-      m.st === 'done' &&
+      isFinished(m) &&
       m.sc &&
       !(excludeIds && excludeIds.has(m.id)) &&
       parseTime(m.t) + MATCH_DURATION_MS <= cutoffTs
@@ -208,7 +208,7 @@ export function computeHeadToHead(team1, team2, allFixtures = null, currentMatch
     .filter(
       m =>
         ((m.h === team1 && m.a === team2) || (m.h === team2 && m.a === team1)) &&
-        m.st === 'done' &&
+        isFinished(m) &&
         m.sc &&
         m.id !== currentMatch?.id &&
         !(excludeIds && excludeIds.has(m.id)) &&

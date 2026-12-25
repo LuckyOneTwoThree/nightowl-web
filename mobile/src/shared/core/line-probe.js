@@ -260,13 +260,17 @@ export async function probeLines(
   }
 
   let cursor = 0;
-  const workers = Array.from({ length: Math.min(concurrency, todo.length) }, async () => {
+  const workerCount = Math.max(
+    1,
+    Math.min(Number.isFinite(concurrency) ? Math.trunc(concurrency) : DEFAULT_CONCURRENCY, todo.length)
+  );
+  const workers = Array.from({ length: todo.length ? workerCount : 0 }, async () => {
     while (cursor < todo.length) {
       const url = todo[cursor++];
       const result = await probeLine(url, { timeoutMs, fetchFn, resolveHost, maxRedirects });
       out.set(url, result);
       if (result.ok !== null) {
-        cache.set(url, { at: Date.now(), ...result });
+        cache.set(url, { at: now, ...result });
       }
     }
   });
