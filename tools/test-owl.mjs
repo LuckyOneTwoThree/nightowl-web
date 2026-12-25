@@ -1167,6 +1167,33 @@ console.log('十二、引擎时间 helper 边界');
   const rows = computeScheduleRows(NOW, prefs, defaultScheduleFilters());
   ok('★ 赛程行不产生 NaN 日期分组', rows.filter(r => r.type === 'date').every(r => /^\d{4}-\d{2}-\d{2}$/.test(r.date)));
   ok('★ dayCounts 不产生 NaN 键', Object.keys(dayCounts()).every(d => /^\d{4}-\d{2}-\d{2}$/.test(d)));
+
+  // 引擎多入口对 null/undefined 入参不抛错
+  let engineThrew = null;
+  try {
+    E.rivalryOf(null, null);
+    E.isBigSixClash(null);
+    E.storylinesOf(null, null);
+    E.isKeyNode(null, null);
+    E.evaluate(null, null, null, null, null, null);
+    E.storyBonus(null);
+    E.followedBonus(null);
+    E.leagueBonus(null);
+    E.owlIndex(null, null);
+    E.pickToday(null);
+    E.knapsack(null, 4);
+    E.knapsackLimited(null, 4);
+    E.intervalSchedule(null);
+    E.exclusiveMatches(null, null);
+    E.planWeek(null, null, null, null, null, 4, null);
+    E.minefield(null);
+    E.nextFocal(null);
+    E.tierOf(null);
+  } catch (err) {
+    engineThrew = err;
+  }
+  ok('★ engine 多入口对 null/undefined 入参不抛错', engineThrew === null, engineThrew ? String(engineThrew) : '');
+  ok('engine 空入参返回空结果', E.pickToday(null).hero === null && E.knapsack(null, 4).length === 0 && E.knapsackLimited(null, 4).length === 0 && E.intervalSchedule(null).length === 0 && E.minefield(null).length === 0 && E.nextFocal(null) === null);
 }
 
 console.log('');
