@@ -38,6 +38,7 @@ check('canSimulateMatch 边界：拒绝完赛/延期/SCG/UCL淘汰赛，放行�
   assert.equal(canSimulateMatch({ id: 'd', l: 'SCG', r: 1, st: 'sched', h: 'BAR', a: 'RMA' }), false);
   assert.equal(canSimulateMatch({ id: 'e', l: 'PL', r: 12, st: 'done', sc: '1-0', h: 'ARS', a: 'MCI' }), false);
   assert.equal(canSimulateMatch({ id: 'f', l: 'PL', r: 12, st: 'pp', h: 'ARS', a: 'MCI' }), false);
+  assert.equal(canSimulateMatch({ id: 'g', l: 'PL', r: 12, st: 'sched', tbd: true, h: 'ARS', a: 'MCI' }), false);
 });
 
 check('simulateMatchStandings 确定性推演 1-0 / 0-0 / 0-1 且不污染原数组与不泄漏未来场次', () => {
@@ -88,6 +89,25 @@ check('防剧透 excludeIds 在沙盘重算后依然被严格保留', () => {
   });
   assert.equal(res.table.excludedCount, 1);
   assert.equal(res.table.doneCount, 4); // f1, f2, f4 + target
+});
+
+check('UCL 第 8/9 名同分时文案写「与第9名同分」而非「领先 0 分」', () => {
+  const uclFixtures = [
+    { id: 'u1', l: 'UCL', r: 1, t: '2026-10-01T20:00', st: 'done', h: 'A', a: 'B', sc: '1-0' },
+    { id: 'u2', l: 'UCL', r: 1, t: '2026-10-01T20:00', st: 'done', h: 'C', a: 'D', sc: '1-0' },
+    { id: 'u3', l: 'UCL', r: 1, t: '2026-10-01T20:00', st: 'done', h: 'E', a: 'F', sc: '1-0' },
+    { id: 'u4', l: 'UCL', r: 1, t: '2026-10-01T20:00', st: 'done', h: 'G', a: 'H', sc: '1-0' },
+    { id: 'u5', l: 'UCL', r: 1, t: '2026-10-01T20:00', st: 'done', h: 'I', a: 'J', sc: '1-0' },
+    { id: 'u6', l: 'UCL', r: 1, t: '2026-10-01T20:00', st: 'done', h: 'K', a: 'L', sc: '1-0' },
+    { id: 'u7', l: 'UCL', r: 1, t: '2026-10-01T20:00', st: 'done', h: 'M', a: 'N', sc: '1-0' },
+    { id: 'u-target', l: 'UCL', r: 2, t: '2026-10-08T20:00', st: 'sched', h: 'H', a: 'J' }
+  ];
+  const res = simulateMatchStandings(uclFixtures[7], SANDBOX_OUTCOME.DRAW, uclFixtures, {
+    nowTs: Date.UTC(2026, 9, 7, 12, 0, 0)
+  });
+  assert.equal(res.homeDelta.rankAfter, 8);
+  assert.equal(res.awayDelta.rankAfter, 9);
+  assert.equal(res.homeDelta.lineNote, '与第9名同分');
 });
 
 console.log(`[test:sandbox] ${passed} passed`);
