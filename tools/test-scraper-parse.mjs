@@ -11,7 +11,7 @@
  * 运行：node tools/test-scraper-parse.mjs
  */
 
-import { parseScheduleHtml, parseM3uPlaylist } from '../server/scraper.js';
+import { parseScheduleHtml, parseM3uPlaylist, fetchSchedule, fetchGameSources, getLiveSourcesForMatch } from '../server/scraper.js';
 
 let pass = 0;
 let fail = 0;
@@ -154,6 +154,121 @@ console.log('六、★ M3U / IPTV 体育频道解析与过滤');
 
   const all = parseM3uPlaylist(m3u, { filterSports: false });
   ok('filterSports=false 时返回全部 4 条', all.length === 4);
+}
+
+/* ================================================================== */
+console.log('');
+console.log('七、★ 离线故障注入：改版 / 载荷异常必须显式报错（P1-5）');
+{
+  const origFetch = globalThis.fetch;
+  const htmlRes = html => ({
+    ok: true,
+    status: 200,
+    text: async () => html,
+    body: { cancel: async () => {} }
+  });
+  const jsonRes = obj => ({
+    ok: true,
+    status: 200,
+    json: async () => obj,
+    text: async () => JSON.stringify(obj),
+    body: { cancel: async () => {} }
+  });
+  const wrapPayload = obj =>
+    `ABCDEF${Buffer.from(JSON.stringify(obj), 'utf8').toString('base64')}ZZ`;
+
+  try {
+    // 1. 改版：卡片类名还在（group-game-item），但 href 结构变了、无 live 链接
+    const redesignedCards = `<html><body>${'x'.repeat(2200)}${Array.from({ length: 4 }, (_, i) =>
+      `<div class="group-game-item"><span class="team-name">队${i}A</span><span class="team-name">队${i}B</span></div>`
+    ).join('')}</body></html>`;
+    globalThis.fetch = async () => htmlRes(redesignedCards);
+    let cardErr = null;
+    try {
+      await fetchSchedule(true);
+    } catch (err) {
+      cardErr = err;
+    }
+    ok('★ 改版（仅剩比赛卡片/队名节点，无 live 链接）→ fetchSchedule 抛错',
+      cardErr && /页面结构已变化/.test(cardErr.message), cardErr?.message);
+
+    // 2. 改版：只剩多个 team-name 节点
+    const redesignedTeams = `<html><body>${'x'.repeat(2200)}${Array.from({ length: 8 }, (_, i) =>
+      `<span class="team-name">球队${i}</span>`
+    ).join('')}</body></html>`;
+    globalThis.fetch = async () => htmlRes(redesignedTeams);
+    let teamErr = null;
+    try {
+      await fetchSchedule(true);
+    } catch (err) {
+      teamErr = err;
+    }
+    ok('★ 改版（仅剩队名节点）→ fetchSchedule 抛错',
+      teamErr && /页面结构已变化/.test(teamErr.message), teamErr?.message);
+
+    // 3. 真正的无比赛日：页面长但无任何比赛信号 → 返回空数组，不误报改版
+    const emptyDay = `<html><body><style>${'x'.repeat(3000)}</style><main>今日暂无赛程</main></body></html>`;
+    globalThis.fetch = async () => htmlRes(emptyDay);
+    const emptyGames = await fetchSchedule(true);
+    ok('无比赛日返回空数组（不误报改版）', Array.isArray(emptyGames) && emptyGames.length === 0);
+
+    // 4. 房间接口缺少 data 字段 → 抛错（不再静默返回 []）
+    globalThis.fetch = async () => jsonRes({ data: null });
+    let missingDataErr = null;
+    try {
+      await fetchGameSources('9001', true);
+    } catch (err) {
+      missingDataErr = err;
+    }
+    ok('★ 房间接口缺少 data → fetchGameSources 抛错',
+      missingDataErr && /结构异常/.test(missingDataErr.message), missingDataErr?.message);
+
+    // 5. 载荷解密/解析失败 → 抛错
+    globalThis.fetch = async () => jsonRes({
+      data: `ABCDEF${Buffer.from('not-json', 'utf8').toString('base64')}ZZ`
+    });
+    let decryptErr = null;
+    try {
+      await fetchGameSources('9002', true);
+    } catch (err) {
+      decryptErr = err;
+    }
+    ok('★ 载荷解密/解析失败 → fetchGameSources 抛错',
+      decryptErr && /解密\/解析失败/.test(decryptErr.message), decryptErr?.message);
+
+    // 6. 载荷缺少 links 数组 → 抛错
+    globalThis.fetch = async () => jsonRes({ data: wrapPayload({ foo: 1 }) });
+    let linksErr = null;
+    try {
+      await fetchGameSources('9003', true);
+    } catch (err) {
+      linksErr = err;
+    }
+    ok('★ 载荷缺少 links 数组 → fetchGameSources 抛错',
+      linksErr && /结构异常/.test(linksErr.message), linksErr?.message);
+
+    // 7. 正常载荷仍能解析出线路
+    globalThis.fetch = async () => jsonRes({
+      data: wrapPayload({ links: [{ url: 'https://cdn.example.com/live.m3u8', name: '线路A' }] })
+    });
+    const goodLines = await fetchGameSources('9004', true);
+    ok('正常载荷解析出直链', goodLines.length === 1 && goodLines[0].isDirect === true && goodLines[0].kind === 'm3u8',
+      JSON.stringify(goodLines));
+
+    // 8. getLiveSourcesForMatch 把房间接口异常写入 scrapeError
+    const scheduleHtml = `<html><body>${oneGame(9005, '阿森纳', '曼城', '03:00', '未开始')}</body></html>`;
+    globalThis.fetch = async url => {
+      if (String(url).includes('/source?share_id=')) return jsonRes({ data: null });
+      return htmlRes(scheduleHtml);
+    };
+    await fetchSchedule(true);
+    const liveRes = await getLiveSourcesForMatch({ matchId: 'PL-99-ARS-MCI', h: 'ARS', a: 'MCI', t: '03:00' });
+    ok('★ 房间接口异常写入 scrapeError（不再伪装成「暂无线路」）',
+      typeof liveRes.scrapeError === 'string' && /结构异常/.test(liveRes.scrapeError),
+      String(liveRes.scrapeError));
+  } finally {
+    globalThis.fetch = origFetch;
+  }
 }
 
 console.log('');

@@ -218,9 +218,11 @@ export async function fetchSchedule(force = false) {
 
     if (games.length === 0 && html.length > 2000) {
       const liveLinks = html.match(/\/live\/\d+\/play/gi) || [];
-      if (liveLinks.length >= 3) {
+      const cardSignals = (html.match(/group-game-item/gi) || []).length;
+      const teamSignals = (html.match(/class="[^"]*team-name[^"]*"/gi) || []).length;
+      if (liveLinks.length >= 3 || cardSignals >= 3 || teamSignals >= 6) {
         throw new Error(
-          `页面结构已变化：HTML 含 ${html.length} 字符、${liveLinks.length} 个直播链接，但正则未匹配到任何场次（疑似站点改版）`
+          `页面结构已变化：HTML 含 ${html.length} 字符、${liveLinks.length} 个直播链接、${cardSignals} 个比赛卡片、${teamSignals} 个队名节点，但正则未匹配到任何场次（疑似站点改版）`
         );
       }
     }
@@ -321,7 +323,7 @@ export async function fetchGameSources(gameId, force = false) {
   }
 
   if (!json?.data || typeof json.data !== "string") {
-    return [];
+    throw new Error(`房间 ${gameId} 接口返回结构异常：缺少 data 字段（疑似接口改版）`);
   }
 
   let decodedJson;
@@ -331,11 +333,13 @@ export async function fetchGameSources(gameId, force = false) {
     const decodedStr = Buffer.from(base64Payload, "base64").toString("utf8");
     decodedJson = JSON.parse(decodedStr);
   } catch (err) {
-    console.warn("[scraper] 解密房间 " + gameId + " 载荷失败:", err.message);
-    return [];
+    throw new Error(`房间 ${gameId} 载荷解密/解析失败：${err.message}`);
   }
 
-  const links = Array.isArray(decodedJson?.links) ? decodedJson.links : [];
+  if (!decodedJson || typeof decodedJson !== "object" || !Array.isArray(decodedJson.links)) {
+    throw new Error(`房间 ${gameId} 载荷结构异常：缺少 links 数组（疑似接口改版）`);
+  }
+  const links = decodedJson.links;
   const lines = [];
 
   for (let i = 0; i < links.length; i++) {
