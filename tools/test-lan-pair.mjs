@@ -1,6 +1,11 @@
 import assert from 'node:assert/strict';
 import net from 'node:net';
-import { createLanPairManager, listLanCandidates, sanitizeHandoffLines } from '../server/lan-pair.js';
+import {
+  createLanPairManager,
+  listLanCandidates,
+  sanitizeHandoffLines,
+  MAX_PIN_ONLY_REQUESTS_PER_IP
+} from '../server/lan-pair.js';
 import { buildSyncBundle } from '../src/core/sync-bundle.js';
 import { generateQrMatrix } from '../src/lib/qr-svg.js';
 
@@ -204,6 +209,40 @@ await check('qToken+qPin failures enforce PIN rate limit, concurrent /pair/sync 
   assert.equal(sanitizedLoopback[0].proxyRequired, true);
   assert.equal(sanitizedLoopback[1].url, null);
   assert.equal(sanitizedLoopback[1].proxyRequired, true);
+});
+
+await check('PIN-only 路径按来源 IP 限流，token 路径不受影响', async () => {
+  const mgr = createLanPairManager();
+  const s = await mgr.startSession({ bindHost: '127.0.0.1', port: 0, ttlMs: 30_000 });
+  const base = `http://127.0.0.1:${s.port}`;
+  for (let i = 0; i < MAX_PIN_ONLY_REQUESTS_PER_IP; i++) {
+    const r = await fetch(`${base}/pair/info?pin=${s.pin}`);
+    assert.equal(r.status, 200, `第 ${i + 1} 次 PIN-only 请求应成功`);
+  }
+  const limited = await fetch(`${base}/pair/info?pin=${s.pin}`);
+  assert.equal(limited.status, 429);
+  const limitedJson = await limited.json();
+  assert.equal(limitedJson.ok, false);
+
+  const withToken = await fetch(`${base}/pair/info?token=${s.token}`);
+  assert.equal(withToken.status, 200);
+  await mgr.stopSession();
+});
+
+await check('sanitizeHandoffLines 拒绝非 http(s) 协议与私网/回环直连地址', async () => {
+  const sanitized = sanitizeHandoffLines([
+    { name: 'js', url: 'javascript:alert(1)' },
+    { name: 'file', url: 'file:///etc/passwd' },
+    { name: 'lan', url: 'http://192.168.1.5/live.m3u8' },
+    { name: 'local', url: 'http://router.local/live.m3u8' },
+    { name: 'proxy-private', url: 'http://127.0.0.1:3100/api/proxy?url=http%3A%2F%2F192.168.1.5%2Flive.m3u8' },
+    { name: 'public', url: 'https://public.example.com/live.m3u8' }
+  ]);
+  assert.deepEqual(sanitized.map(l => l.name), ['proxy-private', 'public']);
+  assert.equal(sanitized[0].url, null);
+  assert.equal(sanitized[0].proxyRequired, true);
+  assert.equal(sanitized[1].url, 'https://public.example.com/live.m3u8');
+  assert.equal(sanitized[1].isDirect, true);
 });
 
 console.log(`[test:lan-pair] ${passed} passed`);

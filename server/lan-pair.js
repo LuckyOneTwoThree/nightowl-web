@@ -12,12 +12,15 @@ import http from 'node:http';
 import crypto from 'node:crypto';
 import os from 'node:os';
 import { buildSyncBundle, mergeSyncBundles } from '../src/core/sync-bundle.js';
+import { validatePublicUrl } from '../src/core/net-guard.js';
 
 export const PAIR_TTL_MS = 120_000;
 export const PAIR_MAX_BODY_BYTES = 256 * 1024;
 export const PAIR_BODY_TIMEOUT_MS = 10_000;
 const MAX_PIN_ATTEMPTS = 5;
 const MAX_TOKEN_ATTEMPTS = 20;
+/** PIN-only（手输 6 位口令，无高熵 Token）路径按来源 IP 限流，防暴力枚举与滥用 */
+export const MAX_PIN_ONLY_REQUESTS_PER_IP = 10;
 
 function safeEqualText(a, b) {
   if (typeof a !== 'string' || typeof b !== 'string' || !a || !b) return false;
@@ -100,14 +103,8 @@ export function sanitizeHandoffLines(rawLines = []) {
       const innerRaw = parsedRaw?.searchParams?.get('url') || '';
       let safeInner = null;
       if (innerRaw) {
-        try {
-          const innerUrl = new URL(innerRaw);
-          if ((innerUrl.protocol === 'http:' || innerUrl.protocol === 'https:') && !isLoopbackHost(innerUrl.hostname)) {
-            safeInner = innerUrl.toString();
-          }
-        } catch {
-          safeInner = null;
-        }
+        const checked = validatePublicUrl(innerRaw);
+        if (checked.ok) safeInner = checked.url.toString();
       }
       out.push({
         id,
@@ -119,13 +116,16 @@ export function sanitizeHandoffLines(rawLines = []) {
         proxyRequired: true
       });
     } else {
+      // 所有直连线路同样只允许公网 http(s)：拒绝 javascript:/file: 等协议与私网/回环地址
+      const checked = validatePublicUrl(rawUrl);
+      if (!checked.ok) continue;
       const proxyRequired = Boolean(line.proxyRequired);
       const isDirect = !proxyRequired && line.isDirect !== false;
       out.push({
         id,
         name: label,
         label,
-        url: rawUrl,
+        url: checked.url.toString(),
         kind,
         isDirect,
         proxyRequired
@@ -283,6 +283,7 @@ export function createLanPairManager() {
     let failedPinAttempts = 0;
     let failedTokenAttempts = 0;
     let authRevoked = false;
+    const pinOnlyRequestsByIp = new Map();
     const markRevoked = () => {
       authRevoked = true;
       if (active && active.server === server) {
@@ -305,11 +306,21 @@ export function createLanPairManager() {
     const verifyAuth = (searchParams, req) => {
       const qToken = searchParams.get('token') || req.headers['x-pair-token'] || '';
       const qPin = searchParams.get('pin') || req.headers['x-pair-pin'] || '';
+      const remoteIp = req.socket?.remoteAddress || 'unknown';
 
       if (qPin) {
         const pinOk = safeEqualText(String(qPin), pin);
         const tokenOk = !qToken || safeEqualText(String(qToken), token);
-        if (pinOk && tokenOk) return { ok: true, revoke: false };
+        if (pinOk && tokenOk) {
+          if (!qToken) {
+            const used = pinOnlyRequestsByIp.get(remoteIp) || 0;
+            if (used >= MAX_PIN_ONLY_REQUESTS_PER_IP) {
+              return { ok: false, revoke: false, rateLimited: true };
+            }
+            pinOnlyRequestsByIp.set(remoteIp, used + 1);
+          }
+          return { ok: true, revoke: false };
+        }
         failedPinAttempts += 1;
         const revoke = failedPinAttempts >= MAX_PIN_ATTEMPTS;
         if (revoke) markRevoked();
@@ -363,6 +374,10 @@ export function createLanPairManager() {
 
         const auth = verifyAuth(urlObj.searchParams, req);
         if (!auth.ok) {
+          if (auth.rateLimited) {
+            sendJson(res, 429, { ok: false, error: 'PIN 认证请求过于频繁，请重新生成配对码' });
+            return;
+          }
           sendJson(res, 401, { ok: false, error: '配对口令或 Token 无效' });
           if (auth.revoke) {
             scheduleStop();
