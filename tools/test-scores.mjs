@@ -1264,6 +1264,46 @@ console.log('二十五、★ pp 不得覆盖已完赛（P1-2）');
   ok('本地已完赛且比分一致：不产生多余补丁', r3.patches.size === 0, JSON.stringify([...r3.patches]));
 }
 
+/* ================================================================== */
+console.log('');
+console.log('二十六、★ 延期（pp）场次纳入同步目标并允许改期（P1-3）');
+{
+  const now = new Date('2026-09-16T15:00:00+08:00').getTime();
+  const ppSoon = { id: 'pp1', l: 'PL', t: '2026-09-17T03:00', st: 'pp', sc: null };
+  const ppFar = { id: 'pp2', l: 'PD', t: '2026-09-28T03:00', st: 'pp', sc: null };
+  const ppNoTime = { id: 'pp3', l: 'SA', t: null, st: 'pp', sc: null };
+  const targets = activeSyncTargets([ppSoon, ppFar, ppNoTime], now);
+  ok('★ pp 且 48h 内有确切时间：纳入同步目标',
+    targets.get('PL')?.has('20260916') === true, [...(targets.get('PL') || [])].join(','));
+  ok('pp 只查当前日期，不做缺分扩窗', targets.get('PL')?.size === 1, `${targets.get('PL')?.size}`);
+  ok('pp 且时间在 48h 之外：不纳入目标', !targets.has('PD'));
+  ok('pp 无确切时间：不纳入目标', !targets.has('SA'));
+
+  const localPp = {
+    id: 'T-PP1', l: 'PL', t: '2026-09-01T03:00', st: 'pp', sc: null, h: 'ARS', a: 'CHE'
+  };
+  const moved = {
+    league: 'PL', homeId: 'ARS', awayId: 'CHE', kickoff: '2026-10-06T03:00',
+    kickoffTrusted: true, state: 'sched', sources: ['espn']
+  };
+  const r1 = planPatches([moved], [localPp]);
+  ok('★ pp 场次改期到 35 天后：允许匹配并恢复为 sched',
+    r1.patches.get(localPp.id)?.t === '2026-10-06T03:00' &&
+      r1.patches.get(localPp.id)?.st === 'sched' &&
+      r1.stats.rescheduled === 1,
+    JSON.stringify([...r1.patches]));
+
+  const r2 = planPatches([{ ...moved, state: 'done', homeScore: '1', awayScore: '0' }], [localPp]);
+  ok('pp 场次改期且已完赛：同时写入时间、比分与 done',
+    r2.patches.get(localPp.id)?.t === '2026-10-06T03:00' &&
+      r2.patches.get(localPp.id)?.sc === '1-0' &&
+      r2.patches.get(localPp.id)?.st === 'done',
+    JSON.stringify([...r2.patches]));
+
+  const r3 = planPatches([moved], [{ ...localPp, st: 'done', sc: '2-1' }]);
+  ok('已完赛（有比分）仍不接受 35 天外改写', r3.patches.size === 0, JSON.stringify([...r3.patches]));
+}
+
 console.log('');
 console.log('────────────────────────────────────────────────────');
 console.log(`通过 ${pass} 项，失败 ${fail} 项`);if (fail > 0) {

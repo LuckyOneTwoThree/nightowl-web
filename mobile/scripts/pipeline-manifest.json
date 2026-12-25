@@ -1,15 +1,15 @@
 {
   "_readme": "手机端数据管道是桌面端的手抄分支（存在有意差异）。本清单让差异可见：任一侧改动都会让 verify:pipeline 失败；确认两端仍等价后运行 npm run sync:pipeline -- --write 更新哈希。",
-  "generatedAt": "2026-12-25T02:27:32.028Z",
+  "generatedAt": "2026-12-25T02:27:49.361Z",
   "pairs": [
     {
       "desktop": "server/scores.js",
       "mobile": "mobile/src/data/sync/scores.js",
       "reason": "手机多 quickSyncTargets（72h 下拉快检）；共享函数应保持同口径",
-      "desktopSha": "eeea3d02248c0ac1453680f286a26e31971c199cf8e69d788201e5621670226d",
-      "mobileSha": "4bafe74716d5537e6ca9802aae47cfec9858fc22b31572f872117e37869c2b3f",
-      "desktopLines": 710,
-      "mobileLines": 713
+      "desktopSha": "b446984597f975e6a689e50a07adf34f791bc8422b9fe4b59b80e2d5298fdd8f",
+      "mobileSha": "e1822f73f199a0ea7d307020df2ac2da0f91efd469405852ddfec6c7e7939b04",
+      "desktopLines": 713,
+      "mobileLines": 715
     },
     {
       "desktop": "server/sources/index.js",

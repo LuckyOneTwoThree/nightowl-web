@@ -236,8 +236,9 @@ export function activeSyncTargets(fixtures = [], nowTs = Date.now(), opts = {}) 
     const t = ts(m.t);
     if (Number.isNaN(t)) continue;
 
-    // 只有已开球（未录入）或未来 48 小时以内的场次才需要保鲜
-    if (m.st === 'sched' && t <= future48h) {
+    // 只有已开球（未录入）、未来 48 小时以内，或带确切时间的延期场次才需要保鲜
+    const isPp = m.st === 'pp';
+    if ((m.st === 'sched' || isPp) && t <= future48h) {
       const add = (ms) => {
         const d = new Date(ms);
         const ymd = `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}`;
@@ -245,6 +246,8 @@ export function activeSyncTargets(fixtures = [], nowTs = Date.now(), opts = {}) 
         targets.get(m.l).add(ymd);
       };
       add(t);
+      // 延期场次只查其当前日期，不做缺分扩窗（它本来就没有比分）
+      if (isPp) continue;
       // 已开球但未录入的场次：同时查前后一天。
       // 上游改期或不同源对同一场比赛的日期口径可能差一天（实测 PSG–OL：
       // 本地/openfootball 是 10-26 03:45，ESPN 记在 10-27 03:30），只按本地日期
@@ -391,7 +394,7 @@ export function planPatches(merged, fixtures, conflicts = []) {
       best &&
       bestDiff <= RESCHEDULE_WINDOW_DAYS * 86400000 &&
       cands.length === 1 &&
-      best.st === 'sched' &&
+      (best.st === 'sched' || best.st === 'pp') &&
       !best.sc &&
       e.kickoffTrusted &&
       (e.state === 'sched' || e.state === 'done');
