@@ -51,23 +51,27 @@ export function nightMinuteOf(matchTime, night) {
  * 未启用作息时仍给出默认值（否则整张图没有参照物），但 `assumed: true`
  * 让界面必须说明这是默认底线，而不是用户自己的。
  */
-export function sleepFloorOf(profile, nightDate = null) {
-  const p = normalizeSleepProfile(profile);
-  if (!p.valid) return null;
-  const resolved = nightDate ? resolveWakeTimeForNight(nightDate, p) : { wakeTime: p.wakeTime, isWeekend: false };
-  const wakeMin = parseClockTime(resolved.wakeTime);
+function floorFromWake(wakeTime, minSleep, isWeekend, assumed) {
+  const wakeMin = parseClockTime(wakeTime);
   if (wakeMin == null) return null;
-  const abs = ((wakeMin - Math.round(p.minSleep * 60)) % DAY_MIN + DAY_MIN) % DAY_MIN;
+  const abs = ((wakeMin - Math.round(minSleep * 60)) % DAY_MIN + DAY_MIN) % DAY_MIN;
   // 18:00 之前的钟点算作次日凌晨（00:30 属于这一夜，不属于上一夜）
   const nightMin = abs < NIGHT_START_MIN ? abs + DAY_MIN - NIGHT_START_MIN : abs - NIGHT_START_MIN;
   return {
     nightMin,
     clock: clockOfNightMinute(nightMin),
-    wakeTime: resolved.wakeTime,
-    minSleep: p.minSleep,
-    isWeekend: resolved.isWeekend,
-    assumed: p.enabled !== true
+    wakeTime,
+    minSleep,
+    isWeekend,
+    assumed
   };
+}
+
+export function sleepFloorOf(profile, nightDate = null) {
+  const p = normalizeSleepProfile(profile);
+  if (!p.valid) return null;
+  const resolved = nightDate ? resolveWakeTimeForNight(nightDate, p) : { wakeTime: p.wakeTime, isWeekend: false };
+  return floorFromWake(resolved.wakeTime, p.minSleep, resolved.isWeekend, p.enabled !== true);
 }
 
 function ticksBetween(startMin, endMin) {
@@ -130,7 +134,10 @@ export function weekRiskBands(week, profile, now) {
   const all = Array.isArray(week?.matches) ? week.matches : [];
   const floor = sleepFloorOf(profile);
   const p = normalizeSleepProfile(profile);
-  const weekendFloor = p.valid && p.weekendEnabled ? sleepFloorOf(profile, '2026-11-06') : null;
+  const weekendFloor =
+    p.valid && p.weekendEnabled
+      ? floorFromWake(p.weekendWakeTime, p.minSleep, true, p.enabled !== true)
+      : null;
   const nowTs = Number.isFinite(now) ? Number(now) : null;
 
   // 与 computeWeek 的可行动口径同源：只看未开赛、时间已定、且尚未过完赛时间的场次。

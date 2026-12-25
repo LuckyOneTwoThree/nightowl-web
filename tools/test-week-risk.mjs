@@ -302,6 +302,8 @@ console.log('五、双轨作息底线');
   ok('周日夜次日周一，仍按 00:30 底线判定为越线',
     risk.bands[6].floor?.clock === '00:30' && risk.bands[6].belowFloor === true);
   ok('共 2 晚越线（不含周五夜）', risk.riskNights === 2, String(risk.riskNights));
+  const noFriday = weekRiskBands({ days: [{ date: '2026-11-02' }], matches: [] }, dual, ts('2026-11-01T12:00'));
+  ok('★ 周末底线直接由周末起床配置计算，不依赖固定日期', noFriday.weekendFloor?.clock === '02:00', noFriday.weekendFloor?.clock);
 }
 
 console.log('');
