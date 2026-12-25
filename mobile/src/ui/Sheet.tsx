@@ -12,6 +12,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { X } from 'lucide-react-native';
 
 import { useReduceMotion } from '@/lib/useReduceMotion';
+import { useOverlayStore } from '@/state/overlay';
 
 import { durations } from './motion';
 
@@ -30,6 +31,12 @@ export function Sheet({ visible, onClose, title, children, scroll = false }: Pro
   const translateY = useRef(new Animated.Value(280)).current;
   const backdropOpacity = useRef(new Animated.Value(0)).current;
   const reduceMotion = useReduceMotion();
+
+  useEffect(() => {
+    if (!visible) return undefined;
+    useOverlayStore.getState().enter();
+    return () => useOverlayStore.getState().leave();
+  }, [visible]);
 
   useEffect(() => {
     if (visible) {

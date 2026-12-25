@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import {
   Modal,
   Pressable,
@@ -20,6 +20,7 @@ import {
 import { getFixtures, teamName } from '@data/index.js';
 import type { DiaryState } from '@/state/diary';
 import type { Prefs } from '@/state/prefs';
+import { useOverlayStore } from '@/state/overlay';
 import { Button } from '@/ui/Button';
 import { colors, fontSize, radius, spacing, weight } from '@/ui/theme';
 
@@ -34,6 +35,12 @@ type Props = {
 const NIGHT_HOURS = [20, 21, 22, 23, 0, 1, 2, 3, 4, 5];
 
 export function SeasonReportModal({ open, diary, prefs, revealedIds, onClose }: Props) {
+  useEffect(() => {
+    if (!open) return undefined;
+    useOverlayStore.getState().enter();
+    return () => useOverlayStore.getState().leave();
+  }, [open]);
+
   const fixtures = getFixtures();
   const report = useMemo(
     () => buildSeasonReport(diary, fixtures, prefs, revealedIds),

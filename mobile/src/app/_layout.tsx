@@ -17,6 +17,7 @@ import { usePrefs } from '@/state/prefs';
 import { useAppStore, useDataRev } from '@/state/app';
 import { useWatchLaterStore } from '@/state/queue';
 import { useMorningDigestStore } from '@/state/morningDigest';
+import { useOverlayStore } from '@/state/overlay';
 import { MorningDigestSheet } from '@/components/MorningDigestSheet';
 import { useSyncOnLaunch } from '@/data/sync/useSync';
 import { usePrematchReminders } from '@/lib/usePrematchReminders';
@@ -72,7 +73,14 @@ function AppShell() {
   const digestRouteAllowed = !/^\/(onboarding|player|settings|search|team-picker|pair)(\/|$)/.test(
     pathname || ''
   );
-  const digest = useMorningDigest(queueItems, fixtures, now, prefs, digestRouteAllowed);
+  const overlayCount = useOverlayStore(state => state.count);
+  const digest = useMorningDigest(
+    queueItems,
+    fixtures,
+    now,
+    prefs,
+    digestRouteAllowed && overlayCount === 0
+  );
   // 「我的」页的「看摘要」发出递增信号，由这里唯一的摘要实例响应。
   // 不把 digest.open 放进依赖（每次渲染 identity 都变），只在信号变化时调用一次。
   const digestOpenSignal = useMorningDigestStore(state => state.openSignal);
