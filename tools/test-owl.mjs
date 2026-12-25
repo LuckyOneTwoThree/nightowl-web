@@ -855,6 +855,15 @@ console.log('十、★ 星级与叙事必须同源（star>=2 的同屏文案不�
   // 关注球队确实抬高了星级，且抬高后不再有空白文案
   ok('关注 ARS 会抬高 2 星以上场次数', withArs.star2 > plain.star2,
     `${plain.star2} → ${withArs.star2}`);
+
+  // keyNode 不在 nodes 内时仍由 evaluate 升到 3 星，叙事必须给出 L2 而非 L3
+  const keyOnlyMatch = { id: 'SYN-KEY-ONLY', l: 'PL', r: 1, t: '2026-11-02T23:00', st: 'sched', h: 'AAA', a: 'BBB' };
+  const keyOnlyStory = [{ id: 's-key', name: '关键节点线', desc: '测试', status: 'active', nodes: [], keyNodes: ['SYN-KEY-ONLY'] }];
+  const keyEv = E.evaluate(keyOnlyMatch, {}, [], keyOnlyStory, [], []);
+  const keyNar = narrativeOf(keyOnlyMatch, keyEv, keyOnlyStory);
+  ok('★ keyNode 不在 nodes 内时 narrativeOf 仍走 L2（不落 L3）',
+    keyEv.star === 3 && keyEv.keyNode === true && keyNar.level === LEVEL.L2,
+    JSON.stringify({ star: keyEv.star, keyNode: keyEv.keyNode, level: keyNar.level, headline: keyNar.headline }));
 }
 
 /* ================================================================== */
