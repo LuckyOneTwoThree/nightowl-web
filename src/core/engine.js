@@ -570,7 +570,8 @@ export function planWeek(matches, recMap, rivalries, storylines, followed, budge
   budget = typeof budget === 'number' && Number.isFinite(budget) ? Math.max(0, budget) : 4.0;
 
   const eligible = matches.filter(m => {
-    if (m.st !== 'sched' || m.tbd) return false;
+    if (!m || m.st !== 'sched' || m.tbd) return false;
+    if (!Number.isFinite(ts(m.t))) return false;
     if (nowTs != null) {
       const kick = ts(m.t);
       if (!isNaN(kick) && nowTs >= kick + MATCH_DURATION_MS) return false; // 已结束（含未同步的假 sched）

@@ -1107,6 +1107,37 @@ console.log('十二、引擎时间 helper 边界');
   );
   ok('★ planWeek 负预算夹到 0 且不返回负 budget', negPlan.budget === 0 && negPlan.best.length === 0, JSON.stringify({ budget: negPlan.budget, best: negPlan.best.length }));
 
+  const badTimePlan = E.planWeek(
+    [
+      { id: 'BAD-T', l: 'PL', r: 1, t: 'not-a-time', st: 'sched', h: 'AAA', a: 'BBB' },
+      { id: 'GOOD-T', l: 'PL', r: 1, t: '2026-11-02T23:00', st: 'sched', h: 'CCC', a: 'DDD' }
+    ],
+    {},
+    [],
+    [],
+    [],
+    4,
+    ['PL'],
+    { ...E.PRODUCT_PLAN_OPTS, nowTs: E.ts('2026-11-01T12:00') }
+  );
+  ok('★ planWeek 拒绝非法开球时间的 sched 场次', !badTimePlan.best.some(e => e.m.id === 'BAD-T') && !badTimePlan.evs.some(e => e.m.id === 'BAD-T') && badTimePlan.best.some(e => e.m.id === 'GOOD-T'), JSON.stringify(badTimePlan.best.map(e => e.m.id)));
+
+  const sixPinned = Array.from({ length: 6 }, (_, i) => ({
+    id: `PIN-${i}`,
+    l: 'PL',
+    r: 1,
+    t: `2026-11-${String(2 + i).padStart(2, '0')}T23:00`,
+    st: 'sched',
+    h: 'AAA',
+    a: 'BBB'
+  }));
+  const pinnedOver = E.planWeek(sixPinned, {}, [], [], [], 1, ['PL'], {
+    ...E.PRODUCT_PLAN_OPTS,
+    nowTs: E.ts('2026-11-01T12:00'),
+    pinnedIds: sixPinned.map(m => m.id)
+  });
+  ok('★ pinned 覆盖语义保留：用户强制固定可超过 maxPicks 与预算', pinnedOver.best.length === 6 && pinnedOver.overBudgetHours > 0, JSON.stringify({ n: pinnedOver.best.length, over: pinnedOver.overBudgetHours }));
+
   const weekFromNumber = computeWeek(NOW, prefs);
   const weekFromDate = computeWeek(new Date(NOW), prefs);
   ok('★ computeWeek 接受 Date 类型 nowTs', weekFromDate.weekStartStr === weekFromNumber.weekStartStr && weekFromDate.weekStartStr.length === 10, weekFromDate.weekStartStr);
