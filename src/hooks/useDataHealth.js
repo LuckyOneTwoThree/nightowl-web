@@ -141,7 +141,7 @@ export function useDataHealth({ refreshData }) {
       try {
         const outcome = await requestScoreSync({ apply: true, matchId });
         // 服务端已写入；这里统一重读一次 fixtures，不额外维护「用 payload 还是重取」两条路径
-        if (outcome.ok) await refreshData();
+        if (outcome.ok) await refreshData({ fresh: true });
         await refreshHealth();
 
         // 单场重查的结果必须说清楚：用户点了按钮，不能只有"转一圈又回到原样"。

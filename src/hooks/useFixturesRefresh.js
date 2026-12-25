@@ -18,9 +18,13 @@ export function useFixturesRefresh() {
   const refreshInFlightRef = useRef(null);
   const refreshSeqRef = useRef(0);
 
-  const refreshData = useCallback(async () => {
-    // 已有相同拉取在进行：复用同一个 promise，不重复发请求
-    if (refreshInFlightRef.current) return refreshInFlightRef.current;
+  const refreshData = useCallback(async ({ fresh = false } = {}) => {
+    // 已有相同拉取在进行：默认复用同一个 promise，不重复发请求；
+    // 明确需要新数据的调用方（单场重查、同步完成）等待在途请求结束后再拉一次。
+    if (refreshInFlightRef.current) {
+      if (!fresh) return refreshInFlightRef.current;
+      await refreshInFlightRef.current.catch(() => {});
+    }
     refreshSeqRef.current += 1;
     const seq = refreshSeqRef.current;
     const p = (async () => {
