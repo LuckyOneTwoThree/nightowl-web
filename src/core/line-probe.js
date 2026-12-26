@@ -15,6 +15,7 @@
  */
 
 import { guardedFetch } from './net-guard.js';
+import { extractResolution } from './video-meta.js';
 
 const DEFAULT_TIMEOUT_MS = 3000;
 const DEFAULT_CONCURRENCY = 8;
@@ -50,11 +51,12 @@ function cachedResult(url, now, ttlMs) {
  * 解析 HLS m3u8 索引的画质与分片元信息（纯函数）
  *
  * 1. Master Playlist（含 #EXT-X-STREAM-INF）：提取所有变体中最大分辨率与 BANDWIDTH
- * 2. Media Playlist（含 #EXTINF）：提取首个分片 URL 与时长，供上层用 HEAD 估算码率
+ * 2. Media Playlist（含 #EXTINF）：提取分片 URL 与时长，供上层用 HEAD 估算码率
+ * 3. 额外收集 init 段（#EXT-X-MAP）与多个分片地址：分别用于取真实分辨率与稳定码率
  *
  * @param {string} text m3u8 文本
  * @param {string} baseUrl 用于补全相对分片 URL 的基准地址
- * @returns {{ width:number|null, height:number|null, bitrateKbps:number|null, firstSegmentUrl:string|null, durationSec:number|null }}
+ * @returns {{ width:number|null, height:number|null, bitrateKbps:number|null, firstSegmentUrl:string|null, durationSec:number|null, segmentUrls:string[], initSegmentUrl:string|null }}
  */
 export function parseHlsMetadata(text, baseUrl = '') {
   const lines = String(text || '')
@@ -67,6 +69,9 @@ export function parseHlsMetadata(text, baseUrl = '') {
   let bitrateKbps = null;
   let firstSegmentUrl = null;
   let durationSec = null;
+  let initSegmentUrl = null;
+  const segmentUrls = [];
+  const segmentDurations = [];
 
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
@@ -83,16 +88,35 @@ export function parseHlsMetadata(text, baseUrl = '') {
       if (Number.isFinite(kbps) && kbps > 0 && (bitrateKbps == null || kbps > bitrateKbps)) {
         bitrateKbps = kbps;
       }
-    } else if (line.startsWith('#EXTINF:') && !firstSegmentUrl) {
+    } else if (line.startsWith('#EXT-X-MAP:')) {
+      // fMP4 的初始化段：分辨率参数集在里面（avcC / hvcC）
+      const m = /URI="([^"]+)"/i.exec(line);
+      if (m && m[1]) {
+        try {
+          initSegmentUrl = baseUrl ? new URL(m[1], baseUrl).toString() : m[1];
+        } catch {
+          initSegmentUrl = null;
+        }
+      }
+    } else if (line.startsWith('#EXTINF:')) {
       const dur = parseFloat(line.slice('#EXTINF:'.length));
       if (Number.isFinite(dur) && dur > 0) {
         for (let j = i + 1; j < lines.length; j++) {
           if (!lines[j].startsWith('#')) {
+            let url = null;
             try {
-              firstSegmentUrl = baseUrl ? new URL(lines[j], baseUrl).toString() : lines[j];
-              durationSec = dur;
+              url = baseUrl ? new URL(lines[j], baseUrl).toString() : lines[j];
             } catch {
-              firstSegmentUrl = null;
+              url = null;
+            }
+            if (url) {
+              if (!firstSegmentUrl) {
+                firstSegmentUrl = url;
+                durationSec = dur;
+              }
+              segmentDurations.push(dur);
+              // 只留前几个分片用于采样：够用来估计码率，又不会让探测变慢
+              if (segmentUrls.length < 4) segmentUrls.push(url);
             }
             break;
           }
@@ -101,7 +125,16 @@ export function parseHlsMetadata(text, baseUrl = '') {
     }
   }
 
-  return { width, height, bitrateKbps, firstSegmentUrl, durationSec };
+  return {
+    width,
+    height,
+    bitrateKbps,
+    firstSegmentUrl,
+    durationSec,
+    segmentUrls,
+    initSegmentUrl,
+    segmentDurations
+  };
 }
 
 /**
@@ -169,6 +202,43 @@ async function readProbeText(res, probeBytes = 256, maxBytes = 256 * 1024) {
 }
 
 /**
+ * 读取响应开头的若干字节（超出即取消流）
+ *
+ * 源站可能忽略 Range 直接返回完整分片（4K 分片可达 20MB+），
+ * 因此这里只取前 N 字节就 cancel，绝不把整片下载下来。
+ */
+async function readFirstBytes(res, maxBytes) {
+  const reader = res.body?.getReader?.();
+  if (!reader) {
+    const buf = new Uint8Array(await res.arrayBuffer());
+    return buf.subarray(0, maxBytes);
+  }
+  const chunks = [];
+  let total = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      total += value.byteLength;
+      if (total >= maxBytes) break;
+    }
+  } catch {
+    /* 读取中断：用已读到的部分继续 */
+  }
+  await reader.cancel?.().catch(() => {});
+  const out = new Uint8Array(Math.min(total, maxBytes));
+  let off = 0;
+  for (const c of chunks) {
+    if (off >= out.length) break;
+    const take = Math.min(c.byteLength, out.length - off);
+    out.set(c.subarray(0, take), off);
+    off += take;
+  }
+  return out;
+}
+
+/**
  * 探测单条直链；返回 { ok, reason, width, height, bitrateKbps, qualityTier, qualityLabel }，超时返回 ok:null
  *
  * 安全边界：入口与每一跳重定向都校验协议 + 主机（拒绝 IP 字面量 / localhost / 内网名 / 单标签名），
@@ -208,41 +278,105 @@ export async function probeLine(
 
     const meta = parseHlsMetadata(text, got.finalUrl);
     let bitrateKbps = meta.bitrateKbps;
+    let width = meta.width;
+    let height = meta.height;
+    let codec = null;
 
-    // 单码率 Media Playlist 没写 BANDWIDTH：发一次轻量 HEAD 读取分片 Content-Length 估算码率
-    if (!bitrateKbps && meta.firstSegmentUrl && meta.durationSec > 0) {
-      const headAc = new AbortController();
-      const headTimer = setTimeout(() => headAc.abort(), Math.min(1500, timeoutMs));
-      try {
-        const headGot = await guardedFetch(
-          meta.firstSegmentUrl,
-          { method: 'HEAD', headers: { 'User-Agent': 'Mozilla/5.0' }, signal: headAc.signal },
-          { fetchFn, resolveHost, maxRedirects: Math.min(2, maxRedirects) }
-        );
-        if (headGot.ok) {
-          const headRes = headGot.res;
-          await headRes?.body?.cancel?.().catch(() => {});
-          if (headRes?.ok) {
-            const len = Number(headRes.headers?.get?.('content-length'));
-            if (Number.isFinite(len) && len > 0) {
-              bitrateKbps = Math.round((len * 8) / (meta.durationSec * 1000));
+    /**
+     * 码率：抽样多个分片取中位数
+     *
+     * 此前只 HEAD **首个**分片 —— I 帧分片通常是 P 帧的 3~4 倍大，
+     * 于是估计值剧烈抖动（实测同一条线路两次探测得到 4282k 与 3443k，
+     * 直接导致画质档位在「高清 / 1080P」之间乱跳）。取多个分片的中位数更稳。
+     */
+    if (!bitrateKbps && meta.segmentUrls.length) {
+      const samples = [];
+      for (let i = 0; i < meta.segmentUrls.length; i++) {
+        const segUrl = meta.segmentUrls[i];
+        const dur = meta.segmentDurations[i] || meta.durationSec;
+        const headAc = new AbortController();
+        const headTimer = setTimeout(() => headAc.abort(), Math.min(1500, timeoutMs));
+        try {
+          const headGot = await guardedFetch(
+            segUrl,
+            { method: 'HEAD', headers: { 'User-Agent': 'Mozilla/5.0' }, signal: headAc.signal },
+            { fetchFn, resolveHost, maxRedirects: Math.min(2, maxRedirects) }
+          );
+          if (headGot.ok) {
+            const headRes = headGot.res;
+            await headRes?.body?.cancel?.().catch(() => {});
+            if (headRes?.ok) {
+              const len = Number(headRes.headers?.get?.('content-length'));
+              if (Number.isFinite(len) && len > 0 && dur > 0) {
+                samples.push(Math.round((len * 8) / (dur * 1000)));
+              }
             }
           }
+        } catch {
+          /* 探测码率失败不影响线路本身可用性 */
+        } finally {
+          clearTimeout(headTimer);
         }
-      } catch {
-        /* 探测码率失败不影响线路本身可用性 */
-      } finally {
-        clearTimeout(headTimer);
+      }
+      if (samples.length) {
+        samples.sort((a, b) => a - b);
+        bitrateKbps = samples[Math.floor(samples.length / 2)];
       }
     }
 
-    const q = classifyQuality({ width: meta.width, height: meta.height, bitrateKbps });
+    /**
+     * 真实分辨率：取 init 段或首分片的头部字节解 SPS
+     *
+     * 单码率清单里没有 RESOLUTION 属性，不解参数集就只能靠码率猜分辨率 ——
+     * 实测 21 条真实直链里有 7 条因此标错档位。这里直接读真实宽高。
+     * 只取前 64KB：SPS 位于分片开头的 PES 包内（实测偏移 645 字节）。
+     */
+    if (!width || !height) {
+      const probeUrl = meta.initSegmentUrl || meta.firstSegmentUrl;
+      if (probeUrl) {
+        const segAc = new AbortController();
+        const segTimer = setTimeout(() => segAc.abort(), Math.min(2000, timeoutMs));
+        try {
+          const segGot = await guardedFetch(
+            probeUrl,
+            {
+              headers: {
+                'User-Agent': 'Mozilla/5.0',
+                Range: 'bytes=0-65535'
+              },
+              signal: segAc.signal
+            },
+            { fetchFn, resolveHost, maxRedirects: Math.min(2, maxRedirects) }
+          );
+          if (segGot.ok && segGot.res.ok) {
+            const bytes = await readFirstBytes(segGot.res, 65536);
+            const meta2 = extractResolution(bytes);
+            if (meta2) {
+              if (meta2.width && meta2.height) {
+                width = meta2.width;
+                height = meta2.height;
+              }
+              codec = meta2.codec || null;
+            }
+          } else {
+            await segGot.res?.body?.cancel?.().catch(() => {});
+          }
+        } catch {
+          /* 取不到分辨率不影响可用性判定 */
+        } finally {
+          clearTimeout(segTimer);
+        }
+      }
+    }
+
+    const q = classifyQuality({ width, height, bitrateKbps });
     return {
       ok: true,
       reason: null,
-      width: meta.width,
-      height: meta.height,
+      width,
+      height,
       bitrateKbps,
+      codec,
       qualityTier: q.tier,
       qualityLabel: q.label
     };
