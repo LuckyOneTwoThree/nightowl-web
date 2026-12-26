@@ -167,6 +167,34 @@ console.log('三、★ HLS 画质解析与 HEAD 码率估算');
 
   const qSd = classifyQuality({ bitrateKbps: 1200 });
   ok('1.2Mbps 无分辨率判定为标清', qSd.tier === 'sd' && qSd.label === '标清');
+  ok('★ 无分辨率时标明是估计值（resolved=false）', qSd.resolved === false);
+
+  // ★ 分辨率优先：码率不得覆盖真实分辨率（这是此前 7/21 档位错误的根因）
+  const hdLow = classifyQuality({ width: 1280, height: 720, bitrateKbps: 2153 });
+  ok('★ 1280×720 @ 2.1Mbps → 高清（此前误标标清）',
+    hdLow.tier === 'hd' && hdLow.label === '高清' && hdLow.resolved === true,
+    JSON.stringify(hdLow));
+
+  const fhdLow = classifyQuality({ width: 1920, height: 1080, bitrateKbps: 2709 });
+  ok('★ 1920×1080 @ 2.7Mbps → 1080P（此前误标高清）',
+    fhdLow.tier === '1080p' && fhdLow.label === '1080P' && fhdLow.resolved === true,
+    JSON.stringify(fhdLow));
+
+  const hdHigh = classifyQuality({ width: 1280, height: 720, bitrateKbps: 8606 });
+  ok('★ 1280×720 @ 8.6Mbps 仍是高清（码率不得冒充 4K/蓝光）',
+    hdHigh.tier === 'hd' && hdHigh.label === '高清', JSON.stringify(hdHigh));
+
+  const uhd = classifyQuality({ width: 3840, height: 2160, bitrateKbps: 31000 });
+  ok('★ 3840×2160 → 4K', uhd.tier === '4k' && uhd.label === '4K' && uhd.resolved === true,
+    JSON.stringify(uhd));
+
+  const sd = classifyQuality({ width: 640, height: 360, bitrateKbps: 9000 });
+  ok('★ 640×360 @ 9Mbps 仍是标清（高码率低分辨率不算高清）',
+    sd.tier === 'sd' && sd.label === '标清', JSON.stringify(sd));
+
+  const none = classifyQuality({});
+  ok('★ 分辨率与码率都未知 → tier 为 null（不瞎标）',
+    none.tier === null && none.label === null && none.resolved === false, JSON.stringify(none));
 
   resetProbeCache();
   const singleFf = async (url, opts = {}) => {

@@ -29,8 +29,10 @@ function blockedResult(reason) {
     width: null,
     height: null,
     bitrateKbps: null,
+    codec: null,
     qualityTier: null,
-    qualityLabel: null
+    qualityLabel: null,
+    qualityResolved: false
   };
 }
 
@@ -139,26 +141,43 @@ export function parseHlsMetadata(text, baseUrl = '') {
 
 /**
  * 依据分辨率与实测码率判定画质等级（纯函数）
- * @returns {{ tier: '4k'|'bluray'|'1080p'|'hd'|'sd'|null, label: string|null }}
+ *
+ * **分辨率优先**：拿到真实宽高时，档位完全由分辨率决定，码率只用来区分
+ * 「1080P」与「蓝光」（同为 1080p，高码率即接近蓝光画质）。
+ *
+ * 此前是「码率优先」，于是 1280×720 @ 2.1Mbps 被标成「标清」（实测），
+ * 1920×1080 @ 2.7Mbps 被标成「高清」—— 21 条真实直链里 7 条档位是错的，
+ * 而档位又直接参与线路排序。
+ *
+ * 分辨率未知时（探测超时 / 分片解不出参数集）才退回码率估计，
+ * 并用 resolved:false 标明这是估计值，界面据此加「≈」前缀，不冒充分辨率。
+ *
+ * @returns {{ tier:'4k'|'bluray'|'1080p'|'hd'|'sd'|null, label:string|null, resolved:boolean }}
  */
 export function classifyQuality({ width = null, height = null, bitrateKbps = null } = {}) {
   const h = Number.isFinite(height) && height > 0 ? height : null;
   const kbps = Number.isFinite(bitrateKbps) && bitrateKbps > 0 ? bitrateKbps : null;
-  if (h == null && kbps == null) return { tier: null, label: null };
+  if (h == null && kbps == null) return { tier: null, label: null, resolved: false };
 
-  if ((h != null && h >= 2160) || (kbps != null && kbps >= 15000)) {
-    return { tier: '4k', label: '4K' };
+  // ① 有真实分辨率：档位由分辨率决定
+  if (h != null) {
+    if (h >= 2160) return { tier: '4k', label: '4K', resolved: true };
+    // 1080p 且码率足够高 → 蓝光画质（蓝光本就是「高码率 1080p」的市场叫法）
+    if (h >= 1080) {
+      if (kbps != null && kbps >= 6000) return { tier: 'bluray', label: '蓝光', resolved: true };
+      return { tier: '1080p', label: '1080P', resolved: true };
+    }
+    if (h >= 720) return { tier: 'hd', label: '高清', resolved: true };
+    return { tier: 'sd', label: '标清', resolved: true };
   }
-  if ((h != null && h >= 1080 && kbps != null && kbps >= 6000) || (kbps != null && kbps >= 8000)) {
-    return { tier: 'bluray', label: '蓝光' };
-  }
-  if ((h != null && h >= 1080) || (kbps != null && kbps >= 4000)) {
-    return { tier: '1080p', label: '1080P' };
-  }
-  if ((h != null && h >= 720) || (kbps != null && kbps >= 2000)) {
-    return { tier: 'hd', label: '高清' };
-  }
-  return { tier: 'sd', label: '标清' };
+
+  // ② 分辨率未知：按码率估计，标明是估计值（界面据此加「≈」前缀，不冒充分辨率）
+  if (kbps == null) return { tier: null, label: null, resolved: false };
+  if (kbps >= 15000) return { tier: '4k', label: '4K', resolved: false };
+  if (kbps >= 8000) return { tier: 'bluray', label: '蓝光', resolved: false };
+  if (kbps >= 4000) return { tier: '1080p', label: '1080P', resolved: false };
+  if (kbps >= 2000) return { tier: 'hd', label: '高清', resolved: false };
+  return { tier: 'sd', label: '标清', resolved: false };
 }
 
 /**
@@ -271,8 +290,10 @@ export async function probeLine(
         width: null,
         height: null,
         bitrateKbps: null,
+        codec: null,
         qualityTier: null,
-        qualityLabel: null
+        qualityLabel: null,
+        qualityResolved: false
       };
     }
 
@@ -378,7 +399,8 @@ export async function probeLine(
       bitrateKbps,
       codec,
       qualityTier: q.tier,
-      qualityLabel: q.label
+      qualityLabel: q.label,
+      qualityResolved: q.resolved
     };
   } catch (err) {
     const aborted = err?.name === 'AbortError' || /abort/i.test(err?.message || '');
@@ -425,8 +447,10 @@ export async function probeLines(
         width: hit.width ?? null,
         height: hit.height ?? null,
         bitrateKbps: hit.bitrateKbps ?? null,
+        codec: hit.codec ?? null,
         qualityTier: hit.qualityTier ?? null,
-        qualityLabel: hit.qualityLabel ?? null
+        qualityLabel: hit.qualityLabel ?? null,
+        qualityResolved: hit.qualityResolved ?? false
       });
     } else {
       todo.push(url);

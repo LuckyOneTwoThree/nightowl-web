@@ -693,28 +693,41 @@ export async function getLiveSourcesForMatch({ matchId, h, a, date, t, rules = {
       if (r.width) l.probeWidth = r.width;
       if (r.height) l.probeHeight = r.height;
       if (r.bitrateKbps) l.probeBitrateKbps = r.bitrateKbps;
+      if (r.codec) l.probeCodec = r.codec;
       if (r.qualityTier) l.probeQualityTier = r.qualityTier;
       if (r.qualityLabel) l.probeQualityLabel = r.qualityLabel;
+      // 档位是否来自真实分辨率（false = 只是按码率估的，界面要加「≈」）
+      l.probeQualityResolved = r.qualityResolved === true;
     }
   }
 
-  const QUALITY_BONUS = { '4k': 35, bluray: 25, '1080p': 15, hd: 5 };
+  /**
+   * 排序：可用性 → 画质 → 来源偏好
+   *
+   * 为什么要拆成三档而不是一锅炖的加权：
+   *   此前把「来源偏好」（咪咕 100 / 中文 90 / 直链 80 …，跨度 90 分）和
+   *   「画质加成」（最高 35 分）直接相加 —— 来源偏好完全压过画质，
+   *   一条 720p 的咪咕线会排在一条 1080p 的中文线前面。
+   *   现在画质权重放大到 100 分一档，来源偏好只在同档位内做取舍。
+   */
+  const QUALITY_RANK = { '4k': 6, bluray: 5, '1080p': 4, hd: 3, sd: 2 };
+  /** 分辨率未知（探测超时 / 解不出参数集）按标清档处理，不至于沉底 */
+  const QUALITY_UNKNOWN_RANK = 2;
+  const DEAD_SCORE = -1000;
+
   const scoreLine = (l) => {
-    const lid = String(l.id ?? '');
     // 探测明确的死链最先沉底；可用线路优先；未知（超时）保持原位置
-    if (l.probeOk === false) return -10;
-    let base;
-    if (l.isDirect && /咪咕/i.test(l.name)) base = 100;
-    else if (l.isDirect && /中文|超清/i.test(l.name)) base = 90;
-    else if (l.isDirect && !lid.startsWith('tv-') && !lid.startsWith('m3u-')) base = 80;
-    else if (lid.startsWith('tv-') || lid.startsWith('m3u-')) base = 70;
-    else if (l.kind === 'embed') base = 50;
-    else base = 10;
-    if (l.probeOk === true) {
-      base += 20;
-      base += QUALITY_BONUS[l.probeQualityTier] || 0;
-    }
-    return base;
+    if (l.probeOk === false) return DEAD_SCORE;
+    const lid = String(l.id ?? '');
+    let source;
+    if (l.isDirect && /咪咕/i.test(l.name)) source = 10;
+    else if (l.isDirect && /中文|超清/i.test(l.name)) source = 9;
+    else if (l.isDirect && !lid.startsWith('tv-') && !lid.startsWith('m3u-')) source = 8;
+    else if (lid.startsWith('tv-') || lid.startsWith('m3u-')) source = 7;
+    else if (l.kind === 'embed') source = 3;
+    else source = 0;
+    const quality = QUALITY_RANK[l.probeQualityTier] ?? QUALITY_UNKNOWN_RANK;
+    return quality * 100 + source;
   };
 
   deduped.sort((a, b) => scoreLine(b) - scoreLine(a));
