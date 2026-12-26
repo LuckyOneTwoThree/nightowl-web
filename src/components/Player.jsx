@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import Artplayer from 'artplayer';
 import Hls from 'hls.js';
 import { inferMediaType } from '../core/media.js';
+import { currentHlsLevelIndex, describeHlsLevels } from '../core/hls-levels.js';
 import { IconVolume } from './icons.jsx';
 
 /** 主题色兜底值：与 index.css 的 --accent 保持一致，仅在读取变量失败时使用 */
@@ -72,7 +73,9 @@ export default function Player({
   onAspectRatio = null,
   onVideoMeta = null,
   onReady = null,
-  onFirstPlay = null
+  onFirstPlay = null,
+  onLevels = null,
+  onHlsInstance = null
 }) {
   const boxRef = useRef(null);
   const artRef = useRef(null);
@@ -118,14 +121,35 @@ export default function Player({
                 hlsRef.current?.destroy?.();
               } catch {}
               const hls = new Hls({ enableWorker: true, lowLatencyMode: true, capLevelToPlayerSize: false });
+              hlsRef.current = hls;
+
+              /**
+               * 多码率（MASTER 清单）时把清晰度档位交给界面
+               *
+               * ArtPlayer 自带的清晰度菜单是按 URL 切换的（原生 HLS），
+               * 走 hls.js 时不适用 —— 这里改为上报 hls.js 的 level 列表，
+               * 由上层提供切换控件（改 hls.currentLevel）。
+               *
+               * 自动档用 -1 表示（hls.js 里 currentLevel = -1 就是交给 ABR 自适应），
+               * 单独用一个「自动」选项，语义与 hls.js 一致。
+               */
+              const reportLevels = () => {
+                onLevels?.(describeHlsLevels(hls.levels), currentHlsLevelIndex(hls));
+              };
+              hls.on(Hls.Events.MANIFEST_PARSED, reportLevels);
+              hls.on(Hls.Events.LEVEL_SWITCHED, reportLevels);
+
               hls.on(Hls.Events.ERROR, (_evt, data) => {
                 if (data?.fatal) {
                   onError?.(`HLS 致命错误：${data.type} / ${data.details}`);
                 }
               });
+              // 把 hls 实例交给上层，供清晰度切换（改 currentLevel）使用
+              // 用回调而不是 ref 透传：ref 透传会让「谁拥有实例」变模糊（组件内已有
+              // 自己的 hlsRef 用于销毁），回调只做单向通知，不会出现两份引用互相覆盖。
+              onHlsInstance?.(hls);
               hls.loadSource(url);
               hls.attachMedia(video);
-              hlsRef.current = hls;
             } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
               video.src = url; // Safari 原生 HLS
             } else {
@@ -205,6 +229,9 @@ export default function Player({
         /* 忽略 */
       }
       hlsRef.current = null;
+      // 通知上层清掉旧实例：换线路时上层的「清晰度」控件还握着上一条流的 hls，
+      // 不清会切到已经销毁的实例上（currentLevel 无效且状态显示错乱）。
+      onHlsInstance?.(null);
       try {
         if (art && !art.destroyed) art.destroy(false);
       } catch {
@@ -215,7 +242,7 @@ export default function Player({
     // ⚠️ 回调必须进依赖数组：effect 内部读了 onError / onLoadStart / onAspectRatio。
     //    当前 PlayerStage 传入的是稳定的 setState 引用，故不会引发重建；
     //    但一旦传入内联函数，缺依赖会让回调读到首次渲染的过期闭包。
-  }, [src, kind, theme, onError, onLoadStart, onAspectRatio, onVideoMeta, onReady, onFirstPlay]);
+  }, [src, kind, theme, onError, onLoadStart, onAspectRatio, onVideoMeta, onReady, onFirstPlay, onLevels, onHlsInstance]);
 
   /** 中央「开启声音」：解除静音并持久化，让下次起播沿用 */
   const enableSound = () => {

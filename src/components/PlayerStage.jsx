@@ -927,6 +927,31 @@ export default function PlayerStage({
     artRef.current = art;
   }, []);
 
+  /**
+   * 多码率清晰度档位（由 Player 从 hls.js 上报）
+   *
+   * 只有 MASTER 清单才会有多档；单码率流（实测的聚合站线路几乎全是单码率）
+   * 不会有这个列表，此时不显示切换控件。
+   */
+  const [hlsLevels, setHlsLevels] = useState([]);
+  const [currentLevel, setCurrentLevel] = useState(null);
+  // 当前线路的 hls 实例；Player 通过 onHlsInstance 单向通知这里（不反传 ref，
+  // 避免组件内已有 hlsRef 时出现两份引用互相覆盖）
+  const hlsInstanceRef = useRef(null);
+  const handleLevels = useCallback((levels, active) => {
+    setHlsLevels(Array.isArray(levels) ? levels : []);
+    if (typeof active === 'number') setCurrentLevel(active);
+  }, []);
+  const handleHlsInstance = useCallback(hls => {
+    hlsInstanceRef.current = hls || null;
+    // 传 null 表示上一条流已销毁（换线路 / 停止播放），
+    // 此时清掉清晰度列表，避免控件残留上一条流的档位
+    if (!hls) {
+      setHlsLevels([]);
+      setCurrentLevel(null);
+    }
+  }, []);
+
   // M5: 睡眠定时到期：改用精准 setTimeout 到期触发，不依赖秒级组件重渲染
   useEffect(() => {
     if (!sleepDeadlineTs) return undefined;
@@ -1358,6 +1383,40 @@ export default function PlayerStage({
           {videoMeta.width}×{videoMeta.height}
         </span>
       )}
+      {/**
+       * 清晰度切换（仅多码率 MASTER 清单才有意义）
+       *
+       * ArtPlayer 自带的清晰度菜单按 URL 切换，走 hls.js 时不适用；
+       * 这里直接改 hls.currentLevel。单码率流不会显示这个控件。
+       *
+       * 第一项「自动」对应 hls.js 的 currentLevel = -1（ABR 自适应），
+       * 保留自动档是因为手动锁死一档反而可能把码率顶到带宽不够的那一档。
+       */}
+      {hlsLevels.length > 1 && (
+        <label className="inline-flex items-center gap-1 rounded bg-white/[0.08] px-1.5 py-0.5 text-2xs text-text-secondary">
+          <span className="hidden sm:inline">清晰度</span>
+          <select
+            value={String(currentLevel ?? -1)}
+            onChange={e => {
+              const idx = Number(e.target.value);
+              setCurrentLevel(idx);
+              const hls = hlsInstanceRef.current;
+              if (hls) hls.currentLevel = idx;
+            }}
+            className="bg-transparent font-num tabular-nums outline-none"
+            title="切换清晰度"
+          >
+            <option value="-1" className="bg-surface text-text-primary">
+              自动
+            </option>
+            {hlsLevels.map(lvl => (
+              <option key={lvl.index} value={String(lvl.index)} className="bg-surface text-text-primary">
+                {lvl.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
       {streamUrl && (
         <button
           type="button"
@@ -1443,6 +1502,8 @@ export default function PlayerStage({
             onVideoMeta={setVideoMeta}
             onReady={handlePlayerReady}
             onFirstPlay={handleFirstPlay}
+            onLevels={handleLevels}
+            onHlsInstance={handleHlsInstance}
           />
         </Suspense>
       ) : (

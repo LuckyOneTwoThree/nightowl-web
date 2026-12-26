@@ -140,13 +140,32 @@ function smoothedRate(mem) {
 }
 
 /**
+ * 画质档位排序权重（与服务端 scraper.js 的 QUALITY_RANK 保持一致）
+ *
+ * 为什么要在这里再排一次：服务端已经按「可用性 → 画质 → 来源偏好」排好了，
+ * 但前端为了叠加「本机成功率」又整体重排了一次 —— 而且把画质维度**整个丢掉**，
+ * 于是服务端算好的画质顺序在客户端被覆盖（用户本地只要有一点点线路记忆，
+ * 画质排序就失效）。
+ */
+const QUALITY_RANK = { '4k': 6, bluray: 5, '1080p': 4, hd: 3, sd: 2 };
+const QUALITY_UNKNOWN_RANK = 2;
+
+/** 取线路的画质档位（探测失败/未探测时按未知档处理） */
+export function lineQualityRank(line) {
+  if (line?.probeOk === false) return -1; // 死链 / 被拦截：沉到最底
+  return QUALITY_RANK[line?.probeQualityTier] ?? QUALITY_UNKNOWN_RANK;
+}
+
+/**
  * 按本地经验重排序（稳定排序，未命中记忆的线路保持原有相对顺序）
  *
  * 排序键（逐级比较）：
- *   1. 当天失败过的沉底（但仍可见）—— 其它条件相同才比较，避免老数据永久压住新线路
- *   2. 平滑成功率降序
- *   3. 最近成功时间降序
- *   4. 原有索引（保证确定性）
+ *   1. 当天失败过的沉底（但仍可见）
+ *   2. 探测判定不可用的沉底（死链 / 被本地拦截）
+ *   3. **画质档位**（真实分辨率优先，不再被本机经验覆盖）
+ *   4. 平滑成功率降序
+ *   5. 最近成功时间降序
+ *   6. 原有索引（保证确定性）
  *
  * @param {Array} lines 原始线路
  * @param {object} memory normalizeLineMemory 的结果
@@ -159,11 +178,19 @@ export function orderLinesByMemory(lines, memory, now = Date.now()) {
     const entry = mem[lineKey(line)] || null;
     const failedRecently =
       !!entry && entry.lastFailAt > entry.lastOkAt && now - entry.lastFailAt <= LINE_FAIL_DEMOTE_MS;
-    return { line, index, entry, failedRecently, rate: smoothedRate(entry) };
+    return {
+      line,
+      index,
+      entry,
+      failedRecently,
+      rate: smoothedRate(entry),
+      quality: lineQualityRank(line)
+    };
   });
 
   decorated.sort((a, b) => {
     if (a.failedRecently !== b.failedRecently) return a.failedRecently ? 1 : -1;
+    if (a.quality !== b.quality) return b.quality - a.quality;
     if (a.rate !== b.rate) return b.rate - a.rate;
     const ao = a.entry?.lastOkAt || 0;
     const bo = b.entry?.lastOkAt || 0;
