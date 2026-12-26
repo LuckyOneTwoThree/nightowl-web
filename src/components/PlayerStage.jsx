@@ -19,6 +19,7 @@ import { eventKey, shouldNotifyEvent } from '../core/live-events.js';
 import { liveEventNotification, fullTimeNotification } from '../core/notifications.js';
 import { autoSwitchDecision } from '../core/line-switch.js';
 import { browserCodecEnv, precheckLineCodec, unsupportedCodecMessage } from '../core/codec-support.js';
+import { buildLineSuffixes } from '../core/line-labels.js';
 import { orderLinesByMemory, lineMemoryFor, recordLineAttempt } from '../core/line-memory.js';
 import { useLiveSnapshot } from '../hooks/useLiveSnapshot.js';
 import { loadLineMemory, saveLineMemory, LINE_MEMORY_CLEARED_EVENT } from './line-memory-storage.js';
@@ -712,24 +713,16 @@ export default function PlayerStage({
     return () => window.removeEventListener(LINE_MEMORY_CLEARED_EVENT, onCleared);
   }, []);
 
-  // 同名线路加域名尾缀做区分：聚合站会给不同房间起同样的名字
-  // （实测 25 条线路里「超清 · 中文解说 (线C6)」出现多次），只靠名字用户无法分辨。
+  // 同名线路加后缀做区分：聚合站会给不同房间起同样的名字。
+  // 实测 25 条线路里「超清 · 中文解说 (线H2)」出现 3 次，而且这 3 条
+  // **同域同路径**（pul-tenm.gkykp.com/live/hd-en-1-4558720.m3u8，
+  // 只有 txSecret 查询串不同）—— 只靠域名区分不开，
+  // 必须逐级降级到真正能区分的属性，详见 core/line-labels.js。
   const lineLabels = useMemo(() => {
-    const counts = new Map();
-    for (const l of orderedLines) counts.set(l.name, (counts.get(l.name) || 0) + 1);
+    const suffixes = buildLineSuffixes(orderedLines);
     const map = new Map();
     for (const l of orderedLines) {
-      let suffix = null;
-      if ((counts.get(l.name) || 0) > 1) {
-        try {
-          const host = new URL(l.url || '').hostname.replace(/^www\./, '');
-          const parts = host.split('.');
-          suffix = parts.length >= 3 ? parts[parts.length - 2] : parts[0];
-        } catch {
-          suffix = null;
-        }
-      }
-      map.set(l.id, { suffix, memory: lineMemoryFor(lineMemory, l) });
+      map.set(l.id, { suffix: suffixes.get(l.id) || null, memory: lineMemoryFor(lineMemory, l) });
     }
     return map;
   }, [orderedLines, lineMemory]);
