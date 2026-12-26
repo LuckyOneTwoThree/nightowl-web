@@ -85,11 +85,28 @@ export function normalizeLineMemory(raw, now = Date.now()) {
   return out;
 }
 
-/** 记录一次尝试；返回新对象（不改入参） */
-export function recordLineAttempt(memory, line, { ok = false, reason = '', now = Date.now() } = {}) {
+/**
+ * 记录一次尝试；返回新对象（不改入参）
+ *
+ * @param {object} memory
+ * @param {object} line
+ * @param {object} opts
+ * @param {boolean} [opts.ok] 是否成功起播
+ * @param {string} [opts.reason] 失败原因
+ * @param {number} [opts.now]
+ * @param {boolean} [opts.systemic] 是否为**系统性故障**（本机环境问题，而非这条线坏了）
+ *
+ * ⚠️ systematic=true 时**不写入线路记忆**：
+ *   断网 / DNS 故障 / 代理没起 / 全域名被拦截，会让所有域名一起失败。
+ *   若把它们记成「这条线失败」，一次全局故障就把整份线路记忆污染，
+ *   24 小时内所有线路都沉底 —— 而真实原因（当时机器没网）早已无从追溯。
+ */
+export function recordLineAttempt(memory, line, { ok = false, reason = '', now = Date.now(), systemic = false } = {}) {
   const key = lineKey(line);
   if (!key) return normalizeLineMemory(memory, now);
   const base = normalizeLineMemory(memory, now);
+  // 系统性故障：不动线路的记忆（成功的记录也要保留，只是不写失败）
+  if (systemic && !ok) return base;
   const prev = base[key] || { attempts: 0, successes: 0, lastOkAt: 0, lastFailAt: 0, lastFailReason: '' };
   const attempts = Math.min(LINE_MEMORY_MAX_ATTEMPTS, prev.attempts + 1);
   const next = {

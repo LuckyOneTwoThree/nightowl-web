@@ -20,6 +20,7 @@ import { liveEventNotification, fullTimeNotification } from '../core/notificatio
 import { autoSwitchDecision } from '../core/line-switch.js';
 import { browserCodecEnv, precheckLineCodec, unsupportedCodecMessage } from '../core/codec-support.js';
 import { buildLineSuffixes } from '../core/line-labels.js';
+import { classifyFailureReason, isSystemicFailure, safeHost } from '../core/line-failure.js';
 import { orderLinesByMemory, lineMemoryFor, recordLineAttempt } from '../core/line-memory.js';
 import { useLiveSnapshot } from '../hooks/useLiveSnapshot.js';
 import { loadLineMemory, saveLineMemory, LINE_MEMORY_CLEARED_EVENT } from './line-memory-storage.js';
@@ -689,10 +690,16 @@ export default function PlayerStage({
    */
   const orderedLines = useMemo(() => orderLinesByMemory(lines, lineMemory), [lines, lineMemory]);
 
-  /** 记录一次起播结果；只有真正开始播放才算成功（见 Player 的 onFirstPlay） */
-  const rememberLine = useCallback((line, ok, reason) => {
+  /**
+   * 记录一次起播结果；只有真正开始播放才算成功（见 Player 的 onFirstPlay）
+   *
+   * system=true 表示这是**系统性故障**（断网 / 代理挂了 / 全域名被拦截），
+   * 不是这条线本身坏了 —— 此时不写进线路记忆，
+   * 否则一次全局故障会把所有域名一起标成「本次失败」24 小时。
+   */
+  const rememberLine = useCallback((line, ok, reason, system = false) => {
     if (!line) return;
-    const next = recordLineAttempt(lineMemoryRef.current, line, { ok, reason });
+    const next = recordLineAttempt(lineMemoryRef.current, line, { ok, reason, systemic: system });
     lineMemoryRef.current = next;
     setLineMemory(next);
     saveLineMemory(next);
@@ -806,11 +813,17 @@ export default function PlayerStage({
         const failedItem = Array.isArray(body?.results) ? body.results.find(r => r && r.ok === false) : null;
         if (!res.ok || body?.ok === false) {
           setActiveLineId(null); // 没起播成功就不该高亮成「正在使用」
-          setError(
+          const reason =
             failedItem?.reason
-              || body?.reason
-              || (res.ok ? '本地代理未授权该线路' : `本地代理不可用（${res.status}）`)
-          );
+            || body?.reason
+            || (res.ok ? '本地代理未授权该线路' : `本地代理不可用（${res.status}）`);
+          setError(reason);
+          // 代理/白名单问题是**本机环境**问题，不是这条线坏了 ——
+          // 不记入线路记忆，否则一次全局拦截会把所有域名一起标成失败。
+          if (classifyFailureReason(reason) === 'system') {
+            rememberLine(line, false, reason, true);
+            setLineNotice('本地代理拒绝了该线路（环境问题），本次失败不计入线路评价');
+          }
           return;
         }
 
@@ -907,7 +920,8 @@ export default function PlayerStage({
         void openExternal(line.url, line.name);
       }
     }
-  }, []);
+    // rememberLine 是 useCallback([]) 得到的稳定引用，加进依赖不会引发重建
+  }, [rememberLine]);
 
   const matchRef = useRef(match);
   matchRef.current = match;
@@ -924,6 +938,8 @@ export default function PlayerStage({
   const autoSwitchRef = useRef({ matchId: null, count: 0 });
   /** 最近一次已处理的播放错误：用于合并 hls.js 与 <video> 的重复上报 */
   const lastErrorRef = useRef(null);
+  /** 最近失败记录（域名 + 时间）：用于判定「不同域名集体失败 = 系统性故障」 */
+  const recentFailuresRef = useRef([]);
 
   // 切场后的第一帧 state 里可能还留着上一场的快照：按 matchId 过滤后再对外暴露，
   // 避免用上一场比分渲染新队名，也避免通知基线把旧事件当成新比赛的历史。
@@ -959,8 +975,25 @@ export default function PlayerStage({
       if (last && last.line === expectedLineId && now - last.at < 800) return;
       lastErrorRef.current = { line: expectedLineId, at: now };
 
+      /**
+       * 失败归因：是这条线坏了，还是本机环境坏了？
+       *
+       * · 原因文本命中系统特征（网络不可达 / 代理不可用 / 被拦截 / 编码不支持）→ 系统性；
+       * · 或者短时间内**不同域名**集体失败 → 系统性（断网 / DNS / 代理挂了）。
+       * 系统性故障不写进线路记忆 —— 否则一次全局故障把整份记忆污染。
+       */
+      const failedLine = linesRef.current.find(l => l.id === expectedLineId);
+      const byReason = classifyFailureReason(msg) === 'system';
+      const host = failedLine?.url ? safeHost(failedLine.url) : '';
+      recentFailuresRef.current = [...recentFailuresRef.current, { host, at: now }].slice(-20);
+      const byPattern = isSystemicFailure(recentFailuresRef.current, { now });
+      const systemic = byReason || byPattern;
+
       // 记下这条线路失败过：当天它会沉到列表后面（不禁用、不隐藏）
-      rememberLine(linesRef.current.find(l => l.id === expectedLineId), false, msg);
+      rememberLine(failedLine, false, msg, systemic);
+      if (systemic) {
+        setLineNotice('检测到本机网络或代理异常，本次失败不计入线路评价');
+      }
       const decision = autoSwitchDecision({
         lines: linesRef.current,
         activeId: expectedLineId,
