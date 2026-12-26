@@ -256,6 +256,21 @@ export function makeHostResolver(rules = {}, lookupFn = dnsLookup) {
 }
 
 /**
+ * 某主机是否可以被「自动发现」授权
+ *
+ * 自动授权只对**解析得到公网地址**的主机开放：解析到私网 / 回环 / 失败一律拒绝，
+ * SSRF（内网服务、云 metadata）路径依然被堵死。单独导出是为了能离线断言这条边界。
+ */
+export async function canAutoAuthorizeHost(host, rules = {}, lookupFn = dnsLookup) {
+  try {
+    await assertPublicDestination(host, rules, lookupFn);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * 创建代理实例
  *
  * @param {object} rules 外置规则
@@ -280,11 +295,9 @@ export function createProxy(rules = loadRules(), log = console, sessionAllowed =
     rules.proxy?.maxConcurrent || 16,
     rules.proxy?.queueTimeoutMs ?? 30000
   );
-  const MAX_SESSION_HOSTS = 50;
 
   /**
    * 会话授权有效期
-   *
    * 为什么必须有：会话白名单**只进不出**曾是真实缺陷 ——
    * index.js 每次拉直播源都会把抓到的线路域名批量授权，而全仓没有任何回收路径。
    * 50 个名额被历史域名占满后，用户连手动授权自己那条流都做不到，只能重启进程；
@@ -293,6 +306,25 @@ export function createProxy(rules = loadRules(), log = console, sessionAllowed =
   const SESSION_TTL_MS = rules.proxy?.sessionTtlMs ?? 6 * 3600 * 1000;
   const sessionHeaders = new Map(); // host -> { Referer?, Cookie? }
   const sessionGrantedAt = new Map(); // host -> 最近一次授权/复用的时间戳
+  const sessionOrigin = new Map(); // host -> 'user' | 'discovered'（决定占用哪档配额）
+
+  /**
+   * 配额分档
+   *
+   * 用户显式授权与「清单内自动发现」分开计数：
+   *   · 用户档维持原语义与上限（50），不被自动发现挤占 —— 否则看几场球就把
+   *     用户手动授权自己那条流的名额用光；
+   *   · 自动发现档给独立上限，因为一次播放可能牵出多个 CDN 主机
+   *     （主清单 / 变体清单 / 分片 / 密钥各在不同域），50 远远不够。
+   */
+  const MAX_SESSION_HOSTS = 50;
+  const MAX_DISCOVERED_HOSTS = rules.proxy?.maxDiscoveredHosts ?? 120;
+
+  const countByOrigin = origin => {
+    let n = 0;
+    for (const o of sessionOrigin.values()) if (o === origin) n++;
+    return n;
+  };
 
   /** 回收超过 TTL 的授权，返回回收数量 */
   const pruneSessions = () => {
@@ -304,6 +336,7 @@ export function createProxy(rules = loadRules(), log = console, sessionAllowed =
         sessionAllowed.delete(host);
         sessionHeaders.delete(host);
         sessionGrantedAt.delete(host);
+        sessionOrigin.delete(host);
         removed++;
       }
     }
@@ -318,6 +351,7 @@ export function createProxy(rules = loadRules(), log = console, sessionAllowed =
       sessionAllowed.delete(clean);
       sessionHeaders.delete(clean);
       sessionGrantedAt.delete(clean);
+      sessionOrigin.delete(clean);
     }
     return { ok: true, removed: had };
   };
@@ -328,10 +362,11 @@ export function createProxy(rules = loadRules(), log = console, sessionAllowed =
     sessionAllowed.clear();
     sessionHeaders.clear();
     sessionGrantedAt.clear();
+    sessionOrigin.clear();
     return { ok: true, removed: n };
   };
 
-  const allowHost = (host, headers = null) => {
+  const allowHost = (host, headers = null, { origin = 'user' } = {}) => {
     pruneSessions();
     const cleanHost = typeof host === 'string' ? host.trim().toLowerCase() : '';
     if (!isValidHost(cleanHost, !!(rules.proxy && rules.proxy.allowLoopbackHosts))) {
@@ -341,14 +376,22 @@ export function createProxy(rules = loadRules(), log = console, sessionAllowed =
       sessionGrantedAt.set(cleanHost, Date.now()); // 复用即续期
       return { ok: true, already: true };
     }
-    if (!sessionAllowed.has(cleanHost) && sessionAllowed.size >= MAX_SESSION_HOSTS) {
-      return {
-        ok: false,
-        reason: `会话白名单已达上限（${MAX_SESSION_HOSTS}），可等待过期回收或调用 /api/proxy/revoke 清空`
-      };
+    if (!sessionAllowed.has(cleanHost)) {
+      const cap = origin === 'discovered' ? MAX_DISCOVERED_HOSTS : MAX_SESSION_HOSTS;
+      const used = countByOrigin(origin);
+      if (used >= cap) {
+        return {
+          ok: false,
+          reason:
+            origin === 'discovered'
+              ? `自动发现的域名已达上限（${cap}），可等待过期回收或调用 /api/proxy/revoke 清空`
+              : `会话白名单已达上限（${cap}），可等待过期回收或调用 /api/proxy/revoke 清空`
+        };
+      }
     }
     sessionAllowed.add(cleanHost);
     sessionGrantedAt.set(cleanHost, Date.now());
+    sessionOrigin.set(cleanHost, origin);
 
     if (headers && typeof headers === 'object') {
       const clean = {};
@@ -360,6 +403,43 @@ export function createProxy(rules = loadRules(), log = console, sessionAllowed =
     }
     return { ok: true };
   };
+
+  /**
+   * 清单内跨域主机自动授权
+   *
+   * 为什么需要：直播 CDN 常常把**主清单 / 变体清单 / 分片 / AES 密钥**放在不同域名上。
+   * 此前只授权了线路 URL 的主机，清单内部出现的主机没有任何授权路径 ——
+   * 主清单取得到（200），变体清单与分片却 403，表现为「有线路但点下去黑屏」。
+   *
+   * 为什么这不构成开放代理：
+   *   ① 触发方必须先取到一份清单，而清单来自**已授权**的主机；
+   *   ② 每个新主机都要通过 assertPublicDestination —— 解析不到公网地址的一律不授权，
+   *      SSRF 到内网 / metadata 的路径依然被堵死；
+   *   ③ 仍受会话配额（自动发现独立一档）与 TTL 约束，只存内存。
+   *
+   * @param {string[]} urls 清单里出现过的绝对地址
+   * @returns {Promise<string[]>} 新授权的主机名
+   */
+  async function authorizeDiscoveredHosts(urls) {
+    const candidates = new Set();
+    for (const u of urls || []) {
+      try {
+        const host = new URL(u).hostname.toLowerCase();
+        if (!host || isHostAllowed(host, rules, sessionAllowed)) continue;
+        candidates.add(host);
+      } catch {
+        /* 非法地址忽略 */
+      }
+    }
+    const granted = [];
+    for (const host of candidates) {
+      // 公网校验失败（私网 / 回环 / 解析失败）→ 不授权，请求时仍会 403
+      if (!(await canAutoAuthorizeHost(host, rules, lookupFn))) continue;
+      const r = allowHost(host, null, { origin: 'discovered' });
+      if (r.ok) granted.push(host);
+    }
+    return granted;
+  }
 
   /**
    * 拉取上游，并**逐跳复核重定向**
@@ -460,7 +540,21 @@ export function createProxy(rules = loadRules(), log = console, sessionAllowed =
           throw new ProxyError('bad-request', `重定向协议不支持 ${next.protocol}`, 400);
         }
         if (!isHostAllowed(next.hostname, rules, sessionAllowed)) {
-          throw new ProxyError('blocked', `重定向目标不在白名单：${next.hostname}`, 403);
+          /**
+           * 跳转目标不在白名单
+           *
+           * 先按「清单内自动发现」的口径处理：目标主机解析得到公网地址就授权。
+           * 源站把请求 302 到 CDN 另一个域是常态（实测咪咕 4K 就是如此），
+           * 此前这一跳直接 403，播放根本起不来。
+           * 解析到私网 / 回环 / 失败 → 仍然拒绝（SSRF 防护不放宽）。
+           */
+          let granted = false;
+          if (await canAutoAuthorizeHost(next.hostname, rules, lookupFn)) {
+            granted = allowHost(next.hostname, null, { origin: 'discovered' }).ok;
+          }
+          if (!granted) {
+            throw new ProxyError('blocked', `重定向目标不在白名单：${next.hostname}`, 403);
+          }
         }
         url = next.toString();
         continue;
@@ -632,7 +726,18 @@ export function createProxy(rules = loadRules(), log = console, sessionAllowed =
         const buf = await readLimited(upstream, rules.proxy?.maxPlaylistBytes || 4194304);
         disarmIdle();
         const raw = Buffer.from(buf).toString('utf8');
-        const { text } = rewritePlaylist(raw, finalBaseUrl);
+        const { text, absoluteUrls } = rewritePlaylist(raw, finalBaseUrl);
+
+        /**
+         * 清单内跨域主机自动授权（必须在把清单交给播放器之前完成）
+         *
+         * 播放器拿到清单后立刻会请求变体清单 / 分片 / 密钥；那些请求走的是
+         * /api/proxy?url=<其它域的地址>，若此刻还没授权 → 403 → 黑屏。
+         */
+        const discovered = await authorizeDiscoveredHosts(absoluteUrls);
+        if (discovered.length) {
+          log.info?.(`[proxy] 清单内新授权 ${discovered.length} 个域名：${discovered.join('、')}`);
+        }
 
         const playlistHeaders = {
           'Content-Type': contentType || 'application/vnd.apple.mpegurl',

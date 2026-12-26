@@ -48,13 +48,21 @@ function isAlreadyProxied(raw, proxyBase) {
  * @param {string} text     原始 playlist 文本
  * @param {string} baseUrl  playlist 自身的绝对地址（用于解析相对路径）
  * @param {string} proxyBase 代理前缀
- * @returns {{ text: string, rewritten: number, kinds: Record<string, number> }}
+ * @returns {{ text: string, rewritten: number, kinds: Record<string, number>, absoluteUrls: string[] }}
  */
 export function rewritePlaylist(text, baseUrl, proxyBase = DEFAULT_PROXY_BASE) {
   const eol = text.includes('\r\n') ? '\r\n' : '\n';
   const lines = text.split(/\r?\n/);
   const out = [];
   const kinds = { segment: 0, variant: 0, attrUri: 0 };
+  /**
+   * 清单里出现过的全部绝对地址
+   *
+   * 上层据此发现**跨域主机**：直播 CDN 常常把主清单、变体清单、分片、AES 密钥
+   * 放在不同域名上，而这些主机名此前没有任何授权路径 —— 主清单能取到（200），
+   * 变体/分片却 403，表现为「能起播但一拖进度条就崩」或直接黑屏。
+   */
+  const absoluteUrls = [];
   let expectVariantUri = false;
 
   for (const raw of lines) {
@@ -74,7 +82,9 @@ export function rewritePlaylist(text, baseUrl, proxyBase = DEFAULT_PROXY_BASE) {
         const next = line.replace(/URI="([^"]*)"/gi, (m, u) => {
           if (!u) return m;
           kinds.attrUri++;
-          return `URI="${wrapUrl(resolveUrl(baseUrl, u), proxyBase)}"`;
+          const abs = resolveUrl(baseUrl, u);
+          absoluteUrls.push(abs);
+          return `URI="${wrapUrl(abs, proxyBase)}"`;
         });
         out.push(next);
       } else {
@@ -99,6 +109,7 @@ export function rewritePlaylist(text, baseUrl, proxyBase = DEFAULT_PROXY_BASE) {
     }
 
     const abs = resolveUrl(baseUrl, trimmed);
+    absoluteUrls.push(abs);
     if (expectVariantUri) {
       kinds.variant++;
       expectVariantUri = false;
@@ -112,7 +123,8 @@ export function rewritePlaylist(text, baseUrl, proxyBase = DEFAULT_PROXY_BASE) {
   return {
     text: out.join(eol),
     rewritten: kinds.segment + kinds.variant + kinds.attrUri,
-    kinds
+    kinds,
+    absoluteUrls
   };
 }
 
