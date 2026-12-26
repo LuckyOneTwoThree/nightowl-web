@@ -85,6 +85,30 @@ function ipv6Hextets(ip) {
 }
 
 /**
+ * 基准测试保留段 198.18.0.0/15（RFC 2544）
+ *
+ * 为什么单列：Clash / Clash Verge / Surge 等代理工具的 **fake-ip** 模式会把所有域名
+ * 解析到这一段（典型 198.18.0.1/16），再由本机 TUN 把流量转回真实目的地。
+ * 这类机器上 `dns.lookup` 返回的必然是 198.18.x.x —— 它既不是私网地址，
+ * 也不是「域名指向内网」，而是一个**由本机代理接管的可路由地址**。
+ *
+ * 此前把整段当作非公网直接拒绝，结果是：开着 fake-ip 的机器上
+ * 所有直播线路被判死链、本地代理对所有流返回 403，播放链路整体不可用。
+ *
+ * 放行它不构成 SSRF 风险：该段在公网不可路由、正常不会承载任何真实服务；
+ * 若本机装有 fake-ip 代理，连接它等价于连接真实公网目的地。
+ */
+export function isBenchmarkIp(rawIp) {
+  if (typeof rawIp !== 'string') return false;
+  const clean = rawIp.trim().toLowerCase().replace(/^\[|\]$/g, '').split('%')[0];
+  const parts = clean.split('.');
+  if (parts.length !== 4) return false;
+  const [a, b] = parts.map(Number);
+  if (!parts.every(p => /^\d{1,3}$/.test(p) && Number(p) <= 255)) return false;
+  return a === 198 && (b === 18 || b === 19);
+}
+
+/**
  * 校验已解析的 IP 地址是否属于公网单播地址（防 DNS Rebinding / 域名指回内网）
  */
 export function isPublicIp(rawIp) {

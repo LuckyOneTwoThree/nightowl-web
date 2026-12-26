@@ -27,9 +27,9 @@ import { isIP } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { rewritePlaylist, isPlaylistResponse, cacheControlFor } from './m3u8.js';
-import { isPrivateHost, isValidHost, isPublicIp } from '../src/core/net-guard.js';
+import { isBenchmarkIp, isPrivateHost, isValidHost, isPublicIp } from '../src/core/net-guard.js';
 
-export { isPrivateHost, isValidHost, isPublicIp };
+export { isPrivateHost, isValidHost, isPublicIp, isBenchmarkIp };
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
@@ -111,13 +111,28 @@ export async function assertPublicDestination(hostname, rules = {}, lookupFn = d
   if (!Array.isArray(addrs) || addrs.length === 0) {
     throw new ProxyError('network', `域名未返回有效解析记录：${host}`, 504);
   }
-  if (addrs.some(entry => entry?.address && !isPublicIp(entry.address))) {
+  /**
+   * 地址选择：不再「有一条非公网就整域拒绝」
+   *
+   * 此前用 `addrs.some(... !isPublicIp)` 判定 —— 只要解析结果里混入任意一条
+   * 私网/保留地址就拒绝整个域名。这在两种真实场景下都会误杀：
+   *   ① CDN 域名同时返回公网 A 记录与私网 A 记录（多运营商 DNS 常见）；
+   *   ② fake-ip 代理把所有域名解析到 198.18.0.0/15（见 net-guard isBenchmarkIp）。
+   *
+   * 现在改为「挑一条可用地址并钉死」：优先公网地址，其次（在允许时）基准测试段。
+   * 由于底层 socket 会把连接钉到选中的 IP，DNS Rebinding 防护并未削弱 ——
+   * 攻击者无法把连接「改道」到解析结果里的私网地址。
+   */
+  const allowFakeIp = rules?.proxy?.allowFakeIp !== false;
+  const usable = addrs.filter(
+    entry =>
+      entry?.address &&
+      (isPublicIp(entry.address) || (allowFakeIp && isBenchmarkIp(entry.address)))
+  );
+  if (!usable.length) {
     throw new ProxyError('blocked', `域名解析到私网或回环地址，已拦截：${host}`, 403);
   }
-  const chosen = addrs.find(entry => entry?.address && isIP(entry.address));
-  if (!chosen) {
-    throw new ProxyError('network', `域名未返回可用 IP：${host}`, 504);
-  }
+  const chosen = usable.find(entry => isPublicIp(entry.address)) || usable[0];
   return {
     address: chosen.address,
     family: chosen.family === 6 || isIP(chosen.address) === 6 ? 6 : 4
