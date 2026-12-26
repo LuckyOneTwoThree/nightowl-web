@@ -11,12 +11,18 @@
 import { readFileSync, statSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, resolve, sep } from "node:path";
-import { assertPublicDestination } from "./proxy.js";
+import { makeHostResolver } from "./proxy.js";
 import { guardedFetch } from "../src/core/net-guard.js";
 
-/** 探测第三方线路 / 保底频道前的公网校验（DNS 解析结果也必须是公网地址） */
-async function assertProbeHost(host) {
-  await assertPublicDestination(host, {});
+/**
+ * 线路探测前的主机公网校验
+ *
+ * ⚠️ 必须与代理转发侧用**同一套规则**：此前这里硬编码空规则 `{}`，
+ * 于是 `proxy.allowFakeIp` / `allowLoopbackHosts` 等配置对探测完全不生效，
+ * 会出现「探测判可用、代理却 403」的分叉。现在统一走 makeHostResolver(rules)。
+ */
+function probeHostResolver(rules = {}) {
+  return makeHostResolver(rules);
 }
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -476,7 +482,7 @@ export async function fetchGameSources(gameId, force = false) {
 const channelProbe = { time: 0, results: new Map() };
 const CHANNEL_PROBE_TTL_MS = 10 * 60 * 1000;
 
-export async function probeChannels(force = false) {
+export async function probeChannels(force = false, rules = {}) {
   const now = Date.now();
   if (!force && channelProbe.time && now - channelProbe.time < CHANNEL_PROBE_TTL_MS) {
     return channelProbe.results;
@@ -484,20 +490,48 @@ export async function probeChannels(force = false) {
 
   const channels = getTvSportsChannels();
   const results = new Map();
+  const resolveHost = probeHostResolver(rules);
   await Promise.all(
     channels.map(async ch => {
       let ok = false;
       const ac = new AbortController();
       const timer = setTimeout(() => ac.abort(), 6000);
       try {
-        const got = await guardedFetch(
-          ch.url,
-          { signal: ac.signal },
-          { resolveHost: assertProbeHost }
-        );
+        const got = await guardedFetch(ch.url, { signal: ac.signal }, { resolveHost });
         if (got.ok) {
-          ok = Boolean(got.res?.ok);
-          await got.res?.body?.cancel?.().catch(() => {});
+          const res = got.res;
+          /**
+           * 必须确认内容真的是 HLS 索引
+           *
+           * 此前只看 `res.ok` —— 源站返回一个 200 的 HTML 错误页时也算「存活」，
+           * 于是失效频道被留在线路列表里，用户点下去仍然黑屏。
+           * 现在读前 256 字节确认存在 #EXTM3U，读完即取消流，不把整页下载下来。
+           */
+          const reader = res.body?.getReader?.();
+          if (!reader) {
+            const text = await res.text();
+            ok = /#EXTM3U/i.test(text);
+          } else {
+            const decoder = new TextDecoder();
+            let head = '';
+            try {
+              for (;;) {
+                const chunk = await reader.read();
+                if (chunk.done) break;
+                const piece =
+                  typeof chunk.value === 'string' ? chunk.value : decoder.decode(chunk.value, { stream: true });
+                head += piece.slice(0, 256 - head.length);
+                if (head.length >= 256 || /#EXTM3U/i.test(head)) {
+                  if (!/#EXTM3U/i.test(head)) await reader.cancel().catch(() => {});
+                  break;
+                }
+              }
+            } catch {
+              /* 读取中断：按不可用处理 */
+            }
+            ok = /#EXTM3U/i.test(head);
+            await reader.cancel?.().catch(() => {});
+          }
         }
       } catch {
         ok = false;
@@ -583,7 +617,7 @@ export function findRoomFor(schedule, { h, a, t }) {
 /**
  * 依据赛事信息（主队代码、客队代码、开球时刻）自动查找匹配的直播线路
  */
-export async function getLiveSourcesForMatch({ matchId, h, a, date, t }) {
+export async function getLiveSourcesForMatch({ matchId, h, a, date, t, rules = {} }) {
   let matched = { room: null, candidates: 0, ambiguous: false, pickedBy: 'none' };
   let lines = [];
   let unmatchedTeams = [];
@@ -613,7 +647,7 @@ export async function getLiveSourcesForMatch({ matchId, h, a, date, t }) {
   }
 
   // 追加常驻保底源（CCTV5 / CCTV5+ / 咪咕）：探测失效的直接剔除，不给死线路
-  const probe = await probeChannels();
+  const probe = await probeChannels(false, rules);
   const tvDown = [];
   for (const tv of getTvSportsChannels()) {
     if (probe.get(tv.id) === false) {
@@ -643,7 +677,8 @@ export async function getLiveSourcesForMatch({ matchId, h, a, date, t }) {
       probeLines(probeTargets.map(l => l.url), {
         timeoutMs: 2500,
         concurrency: 8,
-        resolveHost: assertProbeHost
+        // 与代理转发同一套判定口径：探测说可用、代理却 403 的分叉必须消失
+        resolveHost: probeHostResolver(rules)
       }),
       new Promise(resolve => setTimeout(() => resolve(new Map()), 5000))
     ]);

@@ -15,10 +15,13 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
 import { fetchSchedule, probeChannels, getTvSportsChannels, findRoomFor, getLiveSourcesForMatch } from '../server/scraper.js';
+import { loadRules } from '../server/proxy.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, '..');
 const fixtures = JSON.parse(readFileSync(resolve(ROOT, 'src/data/fixtures.json'), 'utf8'));
+/** 用真实规则跑探测：否则线上检查与实际服务行为会分叉（allowFakeIp 等配置只对代理生效） */
+const rules = loadRules();
 
 let pass = 0;
 let fail = 0;
@@ -94,7 +97,7 @@ ok('无任何错误匹配', wrong === 0, `${wrong} 场误配`);
 console.log('');
 console.log('三、失败语义（抓取失败须与「今天没这场」区分）');
 {
-  const res = await getLiveSourcesForMatch({ matchId: 'PROBE', h: 'ARS', a: 'CHE', t: '2026-09-13T23:30' });
+  const res = await getLiveSourcesForMatch({ matchId: 'PROBE', h: 'ARS', a: 'CHE', t: '2026-09-13T23:30', rules });
   ok('正常到达聚合站时 scrapeError 为 null', res.scrapeError === null, String(res.scrapeError));
   ok('返回匹配质量字段（候选数 / 歧义标记）',
     typeof res.matchCandidates === 'number' && typeof res.matchAmbiguous === 'boolean',
@@ -104,7 +107,7 @@ console.log('三、失败语义（抓取失败须与「今天没这场」区分�
 
 console.log('');
 console.log('四、保底源健康探测（签名 URL 会过期，失效须可见）');
-const probe = await probeChannels(true);
+const probe = await probeChannels(true, rules);
 const tvChannels = getTvSportsChannels();
 for (const ch of tvChannels) {
   const alive = probe.get(ch.id);

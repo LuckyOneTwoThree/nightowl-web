@@ -869,7 +869,7 @@ export function createServer(rules = loadRules(), log = console, deps = {}) {
         const t = typeof body.t === 'string' ? body.t : '';
 
         try {
-          const result = await getLiveSourcesForMatch({ matchId, h, a, date, t });
+          const result = await getLiveSourcesForMatch({ matchId, h, a, date, t, rules });
 
           // 自动将抓取到的各线路域名授权给当前代理会话，无需用户手动登记
           for (const line of result.lines || []) {

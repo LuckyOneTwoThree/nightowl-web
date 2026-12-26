@@ -242,6 +242,20 @@ function createSemaphore(max, queueTimeoutMs = 0) {
 }
 
 /**
+ * 构造「主机可达性判定器」
+ *
+ * 为什么抽出来：线路探测（scraper → line-probe）与实际转发（proxy）必须用**同一套**
+ * 公网校验口径。此前探测侧硬编码 `assertPublicDestination(host, {})` —— 空规则，
+ * 于是 `allowFakeIp`、`allowLoopbackHosts` 等配置对探测完全无效，两边判定可以
+ * 悄悄分叉（探测说可用、代理却 403）。
+ *
+ * 返回的函数满足 line-probe 需要的 `resolveHost(host)` 签名。
+ */
+export function makeHostResolver(rules = {}, lookupFn = dnsLookup) {
+  return host => assertPublicDestination(host, rules, lookupFn);
+}
+
+/**
  * 创建代理实例
  *
  * @param {object} rules 外置规则
