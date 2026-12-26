@@ -140,12 +140,32 @@ const LineButton = memo(function LineButton({ l, compact = false, active, onSele
   const failed = !!memory?.failedRecently;
   const lastOk = !!memory && memory.lastOkAt > 0 && !failed;
   const mbpsText = l.probeBitrateKbps ? `${(l.probeBitrateKbps / 1000).toFixed(1)}M` : '';
-  const qualityBadge = l.probeQualityLabel
+  /**
+   * 画质标签
+   *
+   * probeQualityResolved=false 表示这个档位只是**按码率估的**（没解出真实分辨率），
+   * 加「≈」前缀如实告知用户，不把估计值冒充分辨率。
+   */
+  const qualityLabel = l.probeQualityResolved === false && l.probeQualityLabel ? `≈${l.probeQualityLabel}` : l.probeQualityLabel;
+  const qualityBadge = qualityLabel
     ? mbpsText
-      ? `${l.probeQualityLabel} ${mbpsText}`
-      : l.probeQualityLabel
+      ? `${qualityLabel} ${mbpsText}`
+      : qualityLabel
     : mbpsText;
   const isHighTier = l.probeQualityTier === '4k' || l.probeQualityTier === 'bluray';
+
+  /**
+   * 探测状态徽标：区分「源站没有这条流」与「被本地代理/网络拦截」
+   *
+   * 两者都播不了，但原因完全不同 —— 前者要换线路，后者要改本机环境
+   * （例如开着 fake-ip 代理被判定为私网地址）。
+   */
+  const probeBadge =
+    l.probeStatus === 'blocked'
+      ? { text: '被拦截', cls: 'text-warn', title: `本地代理拒绝该线路：${l.probeReason || '原因未知'}` }
+      : l.probeStatus === 'dead'
+        ? { text: '已失效', cls: 'text-danger', title: `源站不可用：${l.probeReason || '无响应'}` }
+        : null;
 
   const canInAppWatch = typeof window !== 'undefined' && Boolean(window.desktop?.openWatchWindow);
 
@@ -153,6 +173,8 @@ const LineButton = memo(function LineButton({ l, compact = false, active, onSele
     l.name,
     suffix ? `(${suffix})` : '',
     qualityBadge ? `· 实测 ${qualityBadge}` : '',
+    l.probeWidth && l.probeHeight ? `· ${l.probeWidth}×${l.probeHeight}` : '',
+    l.probeCodec === 'hevc' ? '· H.265' : '',
     !l.isDirect
       ? canInAppWatch
         ? '· 在应用内纯净观赛窗打开（已屏蔽弹窗广告）'
@@ -190,7 +212,11 @@ const LineButton = memo(function LineButton({ l, compact = false, active, onSele
             <span className={isHighTier ? 'font-medium text-accent' : 'text-text-faint'}>{qualityBadge}</span>
           )}
           {!l.isDirect && <IconExternal size={10} className="shrink-0 text-text-faint" />}
-          {failed ? (
+          {probeBadge ? (
+            <span className={`shrink-0 ${probeBadge.cls}`} title={probeBadge.title}>
+              {probeBadge.text}
+            </span>
+          ) : failed ? (
             <span className="h-1 w-1 shrink-0 rounded-full bg-danger" title="本次失败" />
           ) : lastOk ? (
             <span className="h-1 w-1 shrink-0 rounded-full bg-resource" title="上次可用" />
@@ -200,6 +226,11 @@ const LineButton = memo(function LineButton({ l, compact = false, active, onSele
         <span className="flex shrink-0 items-center gap-1">
           {failed && <span className="text-danger">本次失败</span>}
           {lastOk && <span className="text-resource">上次可用</span>}
+          {probeBadge && (
+            <span className={probeBadge.cls} title={probeBadge.title}>
+              {probeBadge.text}
+            </span>
+          )}
           {qualityBadge && (
             <span className={isHighTier ? 'font-medium text-accent' : 'text-text-muted'}>{qualityBadge}</span>
           )}
@@ -742,6 +773,44 @@ export default function PlayerStage({
 
         setStreamUrl(line.url);
         setStreamKind(line.kind || null);
+
+        /**
+         * 起播前先探一次代理，把**真实失败原因**取回来
+         *
+         * 此前只有 hls.js 的错误类型能到界面（"HLS 致命错误：manifestLoadError"），
+         * 而本地代理返回的 403 正文 —— 「域名解析到私网或回环地址，已拦截」、
+         * 「目标域名不在白名单：xxx」—— 全部被丢掉。用户只看到一句天书，
+         * 根本不知道是线路死了、还是本机代理/网络环境挡在前面。
+         *
+         * 这里先 GET 一次清单（只有 m3u8 才做，mp4 会把整个文件拉下来）：
+         *   · 成功 → 说明代理链路通，交给播放器；
+         *   · 失败 → 直接把代理给的 error 展示出来，不再让播放器报天书。
+         * 预检本身失败（网络抖动）不阻断播放，交给播放器照常报错。
+         */
+        if ((line.kind || 'm3u8') === 'm3u8') {
+          try {
+            const ac = new AbortController();
+            const timer = setTimeout(() => ac.abort(), 8000);
+            const probeRes = await fetch(`/api/proxy?url=${encodeURIComponent(line.url)}`, {
+              signal: ac.signal
+            });
+            clearTimeout(timer);
+            if (seq !== selectSeqRef.current) return;
+            if ((matchRef.current?.id || null) !== currentMatchId) return;
+            if (!probeRes.ok) {
+              const errBody = await probeRes.json().catch(() => null);
+              setActiveLineId(null);
+              setStreamUrl(null);
+              setStreamKind(null);
+              setError(errBody?.error || `本地代理返回 ${probeRes.status}`);
+              return;
+            }
+            // 读掉响应体，避免连接悬挂
+            await probeRes.text().catch(() => '');
+          } catch {
+            /* 预检失败不阻断播放 */
+          }
+        }
       } catch (e) {
         if (seq !== selectSeqRef.current) return;
         if ((matchRef.current?.id || null) !== currentMatchId) return;
@@ -1256,6 +1325,15 @@ export default function PlayerStage({
     notices.push({
       tone: 'warn',
       text: `官方直达暂不可用：${liveInfo.tvChannelsDown.join('、')}（签名已过期）。可改用下方官方平台。`,
+      action: null
+    });
+  }
+  // 被本地代理拦截 ≠ 源站失效：前者要改本机环境（网络代理 / DNS），后者换线路就行
+  const blockedLines = orderedLines.filter(l => l.probeStatus === 'blocked');
+  if (blockedLines.length && (live || isNearKickoff)) {
+    notices.push({
+      tone: 'warn',
+      text: `${blockedLines.length} 条线路被本地代理拦截：${blockedLines[0].probeReason || '原因未知'}。若是 DNS / 代理软件问题，请检查本机网络设置。`,
       action: null
     });
   }

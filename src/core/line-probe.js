@@ -25,6 +25,11 @@ const DEFAULT_MAX_REDIRECTS = 5;
 function blockedResult(reason) {
   return {
     ok: false,
+    // status 区分「被本地策略拦截」与「源站确实没有这条流」：
+    //   blocked = 域名不在白名单 / 解析到私网 / 非法主机名（本地环境问题）
+    //   dead    = 源站返回 404 / 403 / 410，或返回的不是 HLS（源站问题）
+    // 两者都不可播，但对用户的解释完全不同，不能混为一谈。
+    status: 'blocked',
     reason,
     width: null,
     height: null,
@@ -286,6 +291,7 @@ export async function probeLine(
     if (!ok) {
       return {
         ok: false,
+        status: 'dead',
         reason: !res.ok ? `HTTP ${res.status}` : '非 HLS 索引',
         width: null,
         height: null,
@@ -393,6 +399,7 @@ export async function probeLine(
     const q = classifyQuality({ width, height, bitrateKbps });
     return {
       ok: true,
+      status: 'ok',
       reason: null,
       width,
       height,
@@ -406,6 +413,7 @@ export async function probeLine(
     const aborted = err?.name === 'AbortError' || /abort/i.test(err?.message || '');
     return {
       ok: null,
+      status: 'unknown',
       reason: aborted ? 'timeout' : (err?.message || 'network'),
       width: null,
       height: null,
@@ -443,6 +451,7 @@ export async function probeLines(
     if (hit) {
       out.set(url, {
         ok: hit.ok,
+        status: hit.status ?? (hit.ok === true ? 'ok' : hit.ok === null ? 'unknown' : 'dead'),
         reason: hit.reason,
         width: hit.width ?? null,
         height: hit.height ?? null,

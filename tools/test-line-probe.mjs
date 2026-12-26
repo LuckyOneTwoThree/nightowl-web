@@ -60,6 +60,30 @@ console.log('一、单条探测判据');
 
   const slow = await probeLine('https://live.example.com/slow.m3u8', { fetchFn: ff });
   ok('★ 超时 → 未知（不误判为死链）', slow.ok === null && slow.reason === 'timeout', JSON.stringify(slow));
+
+  // status 区分「源站没有」与「本地拦截」——两者都播不了，但对用户的解释完全不同
+  ok('可用线路 status=ok', good.status === 'ok', JSON.stringify(good.status));
+  ok('★ HTTP 404 → status=dead（源站没有）', notFound.status === 'dead', JSON.stringify(notFound.status));
+  ok('★ 非 HLS 错误页 → status=dead', html.status === 'dead', JSON.stringify(html.status));
+  ok('★ 超时 → status=unknown', slow.status === 'unknown', JSON.stringify(slow.status));
+}
+
+console.log('');
+console.log('一·四、★ 被本地策略拦截与源站失效必须区分');
+{
+  resetProbeCache();
+  // resolveHost 抛错 = 主机校验不通过（域名不在白名单 / 解析到私网）
+  const blocked = await probeLine('https://blocked.example.com/x.m3u8', {
+    fetchFn: async () => {
+      throw new Error('should not fetch');
+    },
+    resolveHost: async () => {
+      throw new Error('域名解析到私网或回环地址，已拦截：blocked.example.com');
+    }
+  });
+  ok('★ 主机校验不通过 → ok=false', blocked.ok === false, JSON.stringify(blocked));
+  ok('★ 主机校验不通过 → status=blocked（不是 dead）', blocked.status === 'blocked', JSON.stringify(blocked.status));
+  ok('★ 拦截原因保留下来供界面展示', /私网|拦截/.test(blocked.reason || ''), blocked.reason);
 }
 
 console.log('');

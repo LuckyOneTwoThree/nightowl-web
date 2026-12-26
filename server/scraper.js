@@ -688,7 +688,8 @@ export async function getLiveSourcesForMatch({ matchId, h, a, date, t, rules = {
   for (const l of deduped) {
     const r = probeResults.get(l.url);
     if (r) {
-      l.probeOk = r.ok;       // true=可用 / false=死链 / null=未知（超时）
+      l.probeOk = r.ok;       // true=可用 / false=不可用 / null=未知（超时）
+      l.probeStatus = r.status; // ok | dead（源站没有）| blocked（本地拦截）| unknown
       l.probeReason = r.reason;
       if (r.width) l.probeWidth = r.width;
       if (r.height) l.probeHeight = r.height;
