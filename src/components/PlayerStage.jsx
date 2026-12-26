@@ -18,6 +18,7 @@ import { sourceUrlFor } from '../core/watch-sources.js';
 import { eventKey, shouldNotifyEvent } from '../core/live-events.js';
 import { liveEventNotification, fullTimeNotification } from '../core/notifications.js';
 import { autoSwitchDecision } from '../core/line-switch.js';
+import { browserCodecEnv, precheckLineCodec, unsupportedCodecMessage } from '../core/codec-support.js';
 import { orderLinesByMemory, lineMemoryFor, recordLineAttempt } from '../core/line-memory.js';
 import { useLiveSnapshot } from '../hooks/useLiveSnapshot.js';
 import { loadLineMemory, saveLineMemory, LINE_MEMORY_CLEARED_EVENT } from './line-memory-storage.js';
@@ -136,7 +137,7 @@ function Notice({ n }) {
   );
 }
 
-const LineButton = memo(function LineButton({ l, compact = false, active, onSelect, suffix = null, memory = null }) {
+const LineButton = memo(function LineButton({ l, compact = false, active, onSelect, suffix = null, memory = null, codecUnsupported = false }) {
   const failed = !!memory?.failedRecently;
   const lastOk = !!memory && memory.lastOkAt > 0 && !failed;
   const mbpsText = l.probeBitrateKbps ? `${(l.probeBitrateKbps / 1000).toFixed(1)}M` : '';
@@ -167,6 +168,21 @@ const LineButton = memo(function LineButton({ l, compact = false, active, onSele
         ? { text: '已失效', cls: 'text-danger', title: `源站不可用：${l.probeReason || '无响应'}` }
         : null;
 
+  /**
+   * 编码徽标：告诉用户这条线路**在这台机器上**能不能播
+   *
+   * 只显示「本机不支持」这一种 —— 能播的线路标 H.265 只是信息，
+   * 但「本机解不了」是必须提前告知的（否则用户点了才发现黑屏）。
+   */
+  const codecBadge = codecUnsupported ? { text: '本机不支持', cls: 'text-warn' } : null;
+  const codecTitle = codecUnsupported
+    ? unsupportedCodecMessage(l.probeCodec)
+    : l.probeCodec === 'hevc'
+      ? 'H.265 (HEVC) 编码'
+      : l.probeCodec === 'h264'
+        ? 'H.264 (AVC) 编码'
+        : '';
+
   const canInAppWatch = typeof window !== 'undefined' && Boolean(window.desktop?.openWatchWindow);
 
   const title = [
@@ -174,7 +190,7 @@ const LineButton = memo(function LineButton({ l, compact = false, active, onSele
     suffix ? `(${suffix})` : '',
     qualityBadge ? `· 实测 ${qualityBadge}` : '',
     l.probeWidth && l.probeHeight ? `· ${l.probeWidth}×${l.probeHeight}` : '',
-    l.probeCodec === 'hevc' ? '· H.265' : '',
+    codecTitle ? `· ${codecTitle}` : '',
     !l.isDirect
       ? canInAppWatch
         ? '· 在应用内纯净观赛窗打开（已屏蔽弹窗广告）'
@@ -216,6 +232,10 @@ const LineButton = memo(function LineButton({ l, compact = false, active, onSele
             <span className={`shrink-0 ${probeBadge.cls}`} title={probeBadge.title}>
               {probeBadge.text}
             </span>
+          ) : codecBadge ? (
+            <span className={`shrink-0 ${codecBadge.cls}`} title={codecTitle}>
+              {codecBadge.text}
+            </span>
           ) : failed ? (
             <span className="h-1 w-1 shrink-0 rounded-full bg-danger" title="本次失败" />
           ) : lastOk ? (
@@ -229,6 +249,11 @@ const LineButton = memo(function LineButton({ l, compact = false, active, onSele
           {probeBadge && (
             <span className={probeBadge.cls} title={probeBadge.title}>
               {probeBadge.text}
+            </span>
+          )}
+          {codecBadge && (
+            <span className={codecBadge.cls} title={codecTitle}>
+              {codecBadge.text}
             </span>
           )}
           {qualityBadge && (
@@ -624,6 +649,18 @@ export default function PlayerStage({
 
   const [lines, setLines] = useState([]);
   /**
+   * 编解码能力环境（一次性取，避免每次起播都创建 video 元素）
+   *
+   * 探测结果在整个进程生命周期内不变，所以只取一次。
+   */
+  const codecEnvRef = useRef(null);
+  if (codecEnvRef.current === null) codecEnvRef.current = browserCodecEnv();
+  /** 本机能不能播这条线路（编码维度；死链由 nextDirectLine 自己过滤） */
+  const canPlayLineRef = useRef(null);
+  if (canPlayLineRef.current === null) {
+    canPlayLineRef.current = line => precheckLineCodec(line, codecEnvRef.current).ok;
+  }
+  /**
    * 本机线路经验（PRD FR-07）：按域名 + 类型记录尝试/成功，用于排序。
    * 只在组件挂载时读一次 —— 它属于"上一次运行留下的经验"，本会话内的更新走 state。
    */
@@ -697,6 +734,19 @@ export default function PlayerStage({
     return map;
   }, [orderedLines, lineMemory]);
 
+  /**
+   * 本机解不了的编码（按线路 id 记）
+   *
+   * 编码支持与否在整个进程内不变，所以只算一次。
+   */
+  const codecUnsupportedMap = useMemo(() => {
+    const map = new Map();
+    for (const l of orderedLines) {
+      if (!precheckLineCodec(l, codecEnvRef.current).ok) map.set(l.id, true);
+    }
+    return map;
+  }, [orderedLines]);
+
   // 宽屏模式下紧凑单行精选线路（激活线路必在视野内，最多 3 条以确保严格单行不换行）
   const visibleTheaterLines = useMemo(() => {
     if (theaterLinesExpanded || orderedLines.length <= 3) return orderedLines;
@@ -768,6 +818,45 @@ export default function PlayerStage({
               || body?.reason
               || (res.ok ? '本地代理未授权该线路' : `本地代理不可用（${res.status}）`)
           );
+          return;
+        }
+
+        /**
+         * 编解码预检：本机能不能解这条线路的编码
+         *
+         * 实测咪咕 4K 是 HEVC（H.265，3840×2160）。
+         * ⚠️ 本机实测（Electron 45.3.2 / Chromium 156）：
+         *    MediaSource.isTypeSupported('video/mp4; codecs="hvc1..."') 返回 **false**，
+         *    video.canPlayType 同理为空 —— 也就是说这台机器上咪咕 4K 是**播不了**的，
+         *    hls.js 会抛 manifestIncompatibleCodecsError。
+         *    探测阶段已经知道线路的真实 codec（probeCodec），
+         *    所以起播前就能给出「换一条 H.264 线路」这种可执行的提示。
+         *
+         * 判定不了（环境没暴露 API）时不拦，交给播放器自己试。
+         *
+         * 注意：本机解不了 ≠ 线路坏了，所以**不记入线路成功率记忆**。
+         */
+        const codecCheck = precheckLineCodec(line, codecEnvRef.current);
+        if (!codecCheck.ok) {
+          setActiveLineId(null);
+          setError(codecCheck.message);
+          // 用户显然想看这条线，直接帮他换下一条本机能播的
+          const fallback = autoSwitchDecision({
+            lines: linesRef.current,
+            activeId: line.id,
+            attempts: autoSwitchRef.current.count,
+            maxAttempts: 2,
+            canPlay: canPlayLineRef.current
+          });
+          if (fallback.switch) {
+            autoSwitchRef.current.count += 1;
+            setLineNotice(`${codecCheck.message} 已自动切换到备用线路（${autoSwitchRef.current.count}/2）`);
+            setTimeout(() => {
+              if (matchRef.current?.id !== currentMatchId) return;
+              if (activeLineIdRef.current !== line.id) return;
+              selectLine(fallback.line);
+            }, 600);
+          }
           return;
         }
 
@@ -883,7 +972,9 @@ export default function PlayerStage({
         lines: linesRef.current,
         activeId: expectedLineId,
         attempts: autoSwitchRef.current.count,
-        maxAttempts: 2
+        maxAttempts: 2,
+        // 自动换线也要跳过本机解不了的编码（否则会跳回同一条 HEVC 白折腾一次）
+        canPlay: canPlayLineRef.current
       });
 
       if (!decision.switch) {
@@ -1778,6 +1869,7 @@ export default function PlayerStage({
                       onSelect={manualSelectLine}
                       suffix={meta?.suffix}
                       memory={meta?.memory}
+                      codecUnsupported={codecUnsupportedMap.has(l.id)}
                     />
                   );
                 })}
@@ -1936,7 +2028,14 @@ export default function PlayerStage({
                 {orderedLines.length > 0 ? (
                   <>
                     {visibleTheaterLines.map(l => (
-                      <LineButton key={l.id} l={l} compact active={activeLineId === l.id} onSelect={manualSelectLine} />
+                      <LineButton
+                        key={l.id}
+                        l={l}
+                        compact
+                        active={activeLineId === l.id}
+                        onSelect={manualSelectLine}
+                        codecUnsupported={codecUnsupportedMap.has(l.id)}
+                      />
                     ))}
                     {lines.length > 3 && (
                       <Button variant="ghost" icon={<IconChevronDown />} onClick={() => setTheaterLinesExpanded(true)}>
@@ -2061,6 +2160,7 @@ export default function PlayerStage({
                       onSelect={manualSelectLine}
                       suffix={meta?.suffix}
                       memory={meta?.memory}
+                      codecUnsupported={codecUnsupportedMap.has(l.id)}
                     />
                   );
                 })}

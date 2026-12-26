@@ -3,6 +3,7 @@ import Artplayer from 'artplayer';
 import Hls from 'hls.js';
 import { inferMediaType } from '../core/media.js';
 import { currentHlsLevelIndex, describeHlsLevels } from '../core/hls-levels.js';
+import { describeHlsError } from '../core/codec-support.js';
 import { IconVolume } from './icons.jsx';
 
 /** 主题色兜底值：与 index.css 的 --accent 保持一致，仅在读取变量失败时使用 */
@@ -141,7 +142,10 @@ export default function Player({
 
               hls.on(Hls.Events.ERROR, (_evt, data) => {
                 if (data?.fatal) {
-                  onError?.(`HLS 致命错误：${data.type} / ${data.details}`);
+                  // 把 hls.js 的 details 翻成人话：用户看到「manifestIncompatibleCodecsError」
+                  // 是没法行动的，看到「该线路使用 H.265，当前系统无法解码，换一条」才行
+                  const detail = describeHlsError(data.details, { reason: data.reason });
+                  onError?.(`HLS 致命错误：${detail}`);
                 }
               });
               // 把 hls 实例交给上层，供清晰度切换（改 currentLevel）使用
