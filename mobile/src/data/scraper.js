@@ -347,10 +347,45 @@ export async function probeChannels(force = false) {
       try {
         const ac = new AbortController();
         const timer = setTimeout(() => ac.abort(), 6000);
+        // ⚠️ 与桌面 server/scraper.js 的差异（有意）：手机端没有 DNS 校验 API，
+        // 不注入 resolveHost，只做协议 + 主机名校验。
         const got = await guardedFetch(ch.url, { signal: ac.signal });
         clearTimeout(timer);
-        ok = got.ok && Boolean(got.res?.ok);
-        if (got.ok) await got.res?.body?.cancel?.().catch(() => {});
+        if (got.ok) {
+          const res = got.res;
+          /**
+           * 必须确认内容真的是 HLS 索引
+           *
+           * 此前只看 `res.ok` —— 源站返回一个 200 的 HTML 错误页时也算「存活」，
+           * 于是失效频道被留在线路列表里，用户点下去仍然黑屏。
+           * 现在读前 256 字节确认存在 #EXTM3U，读完即取消流，不把整页下载下来。
+           */
+          const reader = res.body?.getReader?.();
+          if (!reader) {
+            const text = await res.text();
+            ok = /#EXTM3U/i.test(text);
+          } else {
+            const decoder = new TextDecoder();
+            let head = '';
+            try {
+              for (;;) {
+                const chunk = await reader.read();
+                if (chunk.done) break;
+                const piece =
+                  typeof chunk.value === 'string' ? chunk.value : decoder.decode(chunk.value, { stream: true });
+                head += piece.slice(0, 256 - head.length);
+                if (head.length >= 256 || /#EXTM3U/i.test(head)) {
+                  if (!/#EXTM3U/i.test(head)) await reader.cancel().catch(() => {});
+                  break;
+                }
+              }
+            } catch {
+              /* 读取中断：按不可用处理 */
+            }
+            ok = /#EXTM3U/i.test(head);
+            await reader.cancel?.().catch(() => {});
+          }
+        }
       } catch {
         ok = false;
       }
@@ -498,31 +533,46 @@ export async function getLiveSourcesForMatch({ matchId, h, a, date, t, force = f
   for (const l of deduped) {
     const r = probeResults.get(l.url);
     if (r) {
-      l.probeOk = r.ok;
+      l.probeOk = r.ok;         // true=可用 / false=不可用 / null=未知（超时）
+      l.probeStatus = r.status; // ok | dead（源站没有）| blocked（本地拦截）| unknown
       l.probeReason = r.reason;
       if (r.width) l.probeWidth = r.width;
       if (r.height) l.probeHeight = r.height;
       if (r.bitrateKbps) l.probeBitrateKbps = r.bitrateKbps;
+      if (r.codec) l.probeCodec = r.codec;
       if (r.qualityTier) l.probeQualityTier = r.qualityTier;
       if (r.qualityLabel) l.probeQualityLabel = r.qualityLabel;
+      // 档位是否来自真实分辨率（false = 只是按码率估的，界面要加「≈」）
+      l.probeQualityResolved = r.qualityResolved === true;
     }
   }
 
-  const QUALITY_BONUS = { '4k': 35, bluray: 25, '1080p': 15, hd: 5 };
+  /**
+   * 排序：可用性 → 画质 → 来源偏好
+   *
+   * 为什么要拆成三档而不是一锅炖的加权：
+   *   此前把「来源偏好」（咪咕 100 / 中文 90 / 直链 80 …，跨度 90 分）和
+   *   「画质加成」（最高 35 分）直接相加 —— 来源偏好完全压过画质，
+   *   一条 720p 的咪咕线会排在一条 1080p 的中文线前面。
+   *   现在画质权重放大到 100 分一档，来源偏好只在同档位内做取舍。
+   */
+  const QUALITY_RANK = { '4k': 6, bluray: 5, '1080p': 4, hd: 3, sd: 2 };
+  /** 分辨率未知（探测超时 / 解不出参数集）按标清档处理，不至于沉底 */
+  const QUALITY_UNKNOWN_RANK = 2;
+  const DEAD_SCORE = -1000;
+
   const scoreLine = (l) => {
-    if (l.probeOk === false) return -10;
-    let base;
-    if (l.isDirect && /咪咕/i.test(l.name)) base = 100;
-    else if (l.isDirect && /中文|超清/i.test(l.name)) base = 90;
-    else if (l.isDirect && !l.id.startsWith('tv-') && !l.id.startsWith('m3u-')) base = 80;
-    else if (l.id.startsWith('tv-') || l.id.startsWith('m3u-')) base = 70;
-    else if (l.kind === 'embed') base = 50;
-    else base = 10;
-    if (l.probeOk === true) {
-      base += 20;
-      base += QUALITY_BONUS[l.probeQualityTier] || 0;
-    }
-    return base;
+    if (l.probeOk === false) return DEAD_SCORE;
+    const lid = String(l.id ?? '');
+    let source;
+    if (l.isDirect && /咪咕/i.test(l.name)) source = 10;
+    else if (l.isDirect && /中文|超清/i.test(l.name)) source = 9;
+    else if (l.isDirect && !lid.startsWith('tv-') && !lid.startsWith('m3u-')) source = 8;
+    else if (lid.startsWith('tv-') || lid.startsWith('m3u-')) source = 7;
+    else if (l.kind === 'embed') source = 3;
+    else source = 0;
+    const quality = QUALITY_RANK[l.probeQualityTier] ?? QUALITY_UNKNOWN_RANK;
+    return quality * 100 + source;
   };
 
   deduped.sort((a, b) => scoreLine(b) - scoreLine(a));
