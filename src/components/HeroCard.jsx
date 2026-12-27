@@ -6,6 +6,7 @@ import { Button, Chip, Crest, Hint, LiveDot, SleepBadge, Stars } from './atoms.j
 import { IconCalendar, IconInfo, IconPlay, IconSignal } from './icons.jsx';
 import { locateSection } from './locate.js';
 import DecisionStrip from './DecisionStrip.jsx';
+import SleepNote from './SleepNote.jsx';
 
 /**
  * 三档措辞。指数 < 5 时不吹不硬推 —— 这是产品纪律，不是样式分支。
@@ -53,6 +54,7 @@ export default function HeroCard({
   now,
   onWatch,
   indexHint,
+  prefs,
   decision = null,
   alternative = null,
   onSelectAlternative,
@@ -158,6 +160,7 @@ export default function HeroCard({
             onOpenSettings={onOpenSettings}
           />
         </div>
+        <SleepNote match={m} prefs={prefs} className="relative mt-2" />
         <div className="relative mt-2 flex items-center gap-2">
           <Button
             variant="surface"
@@ -281,7 +284,7 @@ export default function HeroCard({
         </p>
       </div>
 
-      {/* 底部：结论条 + 全宽主行动 */}
+      {/* 底部：结论条 + 个人睡眠账本 + 全宽主行动 */}
       <div className="relative mt-2.5 space-y-2">
         <DecisionStrip
           decision={decision}
@@ -290,6 +293,7 @@ export default function HeroCard({
           onSelectAlternative={onSelectAlternative}
           onOpenSettings={onOpenSettings}
         />
+        <SleepNote match={m} prefs={prefs} />
         <div className="flex items-center gap-2">
           <Button
             variant={copy.ctaVariant}
