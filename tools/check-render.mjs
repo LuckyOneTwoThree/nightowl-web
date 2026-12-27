@@ -1380,12 +1380,38 @@ app.whenReady().then(async () => {
     `);
     if (futureFixture) await waitLoad(win, `${base}/?view=tonight&match=${futureFixture.id}`);
     await sleep(1500);
-    const sleepLedgerText = await win.webContents.executeJavaScript(`document.body.innerText.slice(0, 1400)`);
+    let sleepLedger = null;
+    await waitFor(async () => {
+      sleepLedger = await win.webContents.executeJavaScript(`
+        (() => {
+          const notes = [...document.querySelectorAll('[data-sleep-note]')];
+          const visible = notes.filter(el => {
+            const r = el.getBoundingClientRect();
+            const cs = getComputedStyle(el);
+            return r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none';
+          });
+          const text = visible.map(el => (el.innerText || '').trim()).join(' | ');
+          return {
+            total: notes.length,
+            visible: visible.length,
+            inHero: visible.some(el => !!el.closest('[data-hero-card]')),
+            inIntel: visible.some(el => !!el.closest('#intel-panel')),
+            hasWake: text.includes('起床'),
+            hasRemaining: /看完约剩|看完直接到起床点/.test(text),
+            text: text.slice(0, 240)
+          };
+        })()
+      `);
+      return sleepLedger.visible >= 1 && sleepLedger.hasWake && sleepLedger.hasRemaining;
+    });
     if (futureFixture) {
       ok('★ 启用睡眠档案后页面显示个人剩余睡眠',
-        sleepLedgerText.includes('起床') &&
-          /看完约剩|看完直接到起床点/.test(sleepLedgerText),
-        sleepLedgerText.slice(0, 240));
+        !!sleepLedger &&
+          sleepLedger.visible >= 1 &&
+          (sleepLedger.inHero || sleepLedger.inIntel) &&
+          sleepLedger.hasWake &&
+          sleepLedger.hasRemaining,
+        JSON.stringify(sleepLedger));
     } else {
       skipped += 1;
       console.log('  ⏭ 无未来场次（赛季末快照）→ 睡眠账本断言跳过');

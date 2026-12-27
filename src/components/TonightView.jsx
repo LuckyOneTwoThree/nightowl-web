@@ -328,6 +328,7 @@ export default function TonightView({
           now={now}
           onWatch={onSelect}
           indexHint={INDEX_HINT}
+          prefs={prefs}
           decision={decision?.strip || null}
           alternative={decision?.alternative || null}
           onSelectAlternative={onSelect}
