@@ -265,6 +265,8 @@ mobile/          Android 客户端（Expo SDK 58 + React Native）
 - **时区口径**：数据时间为北京墙钟，全部换算走纯 UTC 算术（禁用设备本地时区解析）
 - **状态只落三值**：`sched` / `done` / `pp`，进行中状态运行时推导，避免落库状态与真实时间打架
 - **打包自检**：跨平台 node 脚本扫描产物内的相对 import 与运行时依赖，并断言本地签名直链与运行期缓存未入包；本地与 CI 共用同一份逻辑（开发环境是 mac，CI 同时跑 Windows 与 macOS——验证脚本必须两边都能跑）
+- **Windows 也进门禁**：只有 Windows runner 能暴露换行符、路径分隔符这类平台差异（v0.3.0 发版时连续炸了两次），所以 `ci.yml` 里有独立的 `windows-check` job 跑 `build + test:all`
+- **本地兜底打包需镜像**：CI 的 macOS job 偶尔因 runner 分配问题被取消，需要本地补包时 electron 二进制要走镜像，否则下载会超时：`ELECTRON_MIRROR="https://cdn.npmmirror.com/binaries/electron/" npx electron-builder --mac --publish never -c.extraMetadata.version=<版本>`
 - **测试即验收**：离线套件与联网检查分离——`npm run test:all` 不联网、不写盘，1000+ 项断言串行跑完；`npm run test:online` 单独验证真实上游（含错配零容忍的直播源匹配回归）
 
 详见 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md)。
