@@ -38,6 +38,7 @@ export default function SleepNote({ match, prefs, className = '', showWake = tru
   }`;
   return (
     <span
+      data-sleep-note
       role={warn ? 'note' : undefined}
       className={`inline-flex min-w-0 items-center gap-1 ${size === 'md' ? 'text-xs' : 'text-2xs'} ${tone} ${className}`}
       title={title}
