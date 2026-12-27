@@ -24,7 +24,7 @@
 
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { dirname, resolve } from 'node:path';
+import { dirname, relative, resolve, sep } from 'node:path';
 import { getFixtures, REC_MAP, rivalries, storylines, leagueName } from '../src/data/index.js';
 import { isActionable } from '../src/core/actionable.js';
 import { computeMatchStakes } from '../src/core/stakes.js';
@@ -196,7 +196,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     }
     const futureHit = entries.length;
     console.log('');
-    console.log(`✅ 已写回 ${REC_PATH.replace(ROOT + '/', '')}（并同步 mobile 共享副本）：人工 ${manual.length} + 生成 ${entries.length} = ${next.length} 条`);
+    // 相对路径统一正斜杠：Windows 上 replace(ROOT + '/') 匹配不上，会打出整串本机绝对路径
+    const relPosix = p => relative(ROOT, p).split(sep).join('/');
+    console.log(`✅ 已写回 ${relPosix(REC_PATH)}（并同步 mobile 共享副本）：人工 ${manual.length} + 生成 ${entries.length} = ${next.length} 条`);
     console.log(`   未来可行动的 L1 条目：${futureHit}（此前 0）`);
   } else {
     console.log('');

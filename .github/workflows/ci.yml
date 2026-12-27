@@ -89,3 +89,35 @@ jobs:
       - name: Verify shared pipeline & TypeScript
         run: npm run check
         working-directory: mobile
+
+  # Windows-only 的坑只有 Windows runner 能发现。
+  # v0.3.0 发版时在这连炸两次，而 ubuntu 的 ci 全程绿：
+  #   ① 共享层校验按字节比对，Windows checkout 的 CRLF 让内容相同的文件被判成漂移；
+  #   ② 断言里的路径正则写死了 '/' 分隔符，Windows 上是 '\'。
+  # 这类问题此前只有发版 job（唯一的 Windows job）能暴露 —— 代价是每次发版都可能翻车。
+  # 这里补一道日常门禁：只跑纯 Node 检查（渲染/布局门禁由 ubuntu 的 desktop job 负责）。
+  windows-check:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup Node 22
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+        env:
+          # 这个 job 不跑 Electron，下载二进制纯属浪费 runner 时间
+          ELECTRON_SKIP_BINARY_DOWNLOAD: 1
+
+      # 发版 job 也会 build，先在这里验证 Windows 上能不能构建 ——
+      # 构建器的平台差异（如原生依赖、路径处理）同样是「只有 Windows 才炸」的一类
+      - name: Build frontend
+        run: npm run build
+
+      - name: Run test:all on Windows
+        run: npm run test:all

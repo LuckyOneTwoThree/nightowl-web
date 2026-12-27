@@ -22,7 +22,7 @@
  */
 
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -274,7 +274,16 @@ const findLocalJsonFiles = dir => {
   }
   return out;
 };
-const localJsonFiles = findLocalJsonFiles(serverDir).map(p => p.replace(`${appDir}/`, ''));
+/**
+ * 相对产物根的路径，统一用正斜杠
+ *
+ * 为什么不用字符串 replace 去掉前缀：
+ *   Windows 上 join 出来的是反斜杠路径，`p.replace(`${appDir}/`, '')` 根本匹配不上，
+ *   于是一长串本机绝对路径被原样打印出来（既难看又像泄露本机路径），
+ *   跨平台的断言更没法写 —— v0.3.0 发版时 Windows job 就是这么红的。
+ */
+const relPosix = p => relative(appDir, p).split(sep).join('/');
+const localJsonFiles = findLocalJsonFiles(serverDir).map(relPosix);
 ok('产物不含 *.local.json（递归检查 server/，含嵌套目录）', localJsonFiles.length === 0, localJsonFiles.join('、'));
 ok('产物不含 server/cache（运行时数据）', !existsSync(join(serverDir, 'cache')));
 // 运行时 bare 依赖：electron-updater 是唯一 prod 依赖，误移 devDeps 时更新会静默失效

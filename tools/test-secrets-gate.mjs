@@ -168,7 +168,9 @@ await check('★ verify-package 递归检查 server/ 嵌套 *.local.json', () =>
 
     const bad = spawnSync(NODE, [VERIFY_PACKAGE, appDir], { encoding: 'utf8' });
     assert.equal(bad.status, 1, `${bad.stdout}${bad.stderr}`);
-    assert.match(`${bad.stdout}${bad.stderr}`, /server\/nested\/secret\.local\.json/);
+    // 路径分隔符两种都放过：verify-package 统一输出正斜杠，
+    // 但断言不该因为平台差异而误报（Windows runner 上就是靠这一条守住排除规则的）
+    assert.match(`${bad.stdout}${bad.stderr}`, /server[/\\]nested[/\\]secret\.local\.json/);
 
     rmSync(nested);
     const good = spawnSync(NODE, [VERIFY_PACKAGE, appDir], { encoding: 'utf8' });

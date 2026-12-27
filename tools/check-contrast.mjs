@@ -10,7 +10,7 @@
 
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { dirname, resolve } from 'node:path';
+import { dirname, relative, resolve, sep } from 'node:path';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const css = readFileSync(resolve(ROOT, 'src/index.css'), 'utf8');
@@ -139,7 +139,7 @@ const walk = dir => {
     if (!/\.(jsx?|css)$/.test(name)) continue;
     const body = readFileSync(full, 'utf8');
     for (const m of body.matchAll(/rgb\(\s*var\(--([\w-]+)\)(?:\s*\/\s*[\d.]+%?)?\s*\)/g)) {
-      if (!m[1].endsWith('-rgb')) badRefs.push(`${full.replace(ROOT + '/', '')}: rgb(var(--${m[1]}))`);
+      if (!m[1].endsWith('-rgb')) badRefs.push(`${relative(ROOT, full).split(sep).join('/')}: rgb(var(--${m[1]}))`);
     }
   }
 };
