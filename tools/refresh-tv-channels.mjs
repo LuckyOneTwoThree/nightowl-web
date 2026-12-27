@@ -27,17 +27,28 @@
  *   --list               只列出配置，不联网
  *   --json               以 JSON 输出体检结果（便于脚本消费）
  *   --no-probe           跳过联网探测
+ *   --config <path>      指定配置文件（文件或目录均可）；默认按落点规则自动解析
+ *
+ * 落点规则（与 server/tv-channels-paths.js 同一份实现）：
+ *   ① --config 显式指定              ② NIGHTOWL_USER_DATA（桌面应用注入）
+ *   ③ 平台默认 userData 目录已存在   ④ 仓库内 server/tv-channels.local.json
+ *   —— ③ 让「npm run tv:channels」改的就是正在安装的那份，而不是仓库里那份。
  *
  * 退出码：0 = 全部频道可用 / 操作成功；1 = 有频道不可用；2 = 参数或文件错误。
  */
 
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, copyFileSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { dirname, resolve } from 'node:path';
+import { dirname, resolve, sep } from 'node:path';
 import { makeHostResolver } from '../server/proxy.js';
 import { loadRules } from '../server/proxy.js';
 import { guardedFetch } from '../src/core/net-guard.js';
 import { parseM3uPlaylist } from '../server/scraper.js';
+import {
+  TV_CHANNELS_FILENAME,
+  ensureTvChannelsFile,
+  tvChannelsConfigTarget
+} from '../server/tv-channels-paths.js';
 import {
   addM3uFile,
   describeProbeResult,
@@ -51,7 +62,6 @@ import {
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const ROOT = resolve(__dirname, '..');
-const CONFIG_PATH = resolve(ROOT, 'server/tv-channels.local.json');
 
 const PROBE_TIMEOUT_MS = 8000;
 
@@ -60,13 +70,14 @@ const PROBE_TIMEOUT_MS = 8000;
 /* ------------------------------------------------------------------ */
 
 function parseArgs(argv) {
-  const out = { set: null, add: null, m3u: null, list: false, json: false, probe: true, tag: '' };
+  const out = { set: null, add: null, m3u: null, list: false, json: false, probe: true, tag: '', config: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--set') out.set = { id: argv[++i], url: argv[++i] };
     else if (a === '--add') out.add = { name: argv[++i], url: argv[++i] };
     else if (a === '--m3u') out.m3u = argv[++i];
     else if (a === '--tag') out.tag = argv[++i];
+    else if (a === '--config') out.config = argv[++i];
     else if (a === '--list') out.list = true;
     else if (a === '--json') out.json = true;
     else if (a === '--no-probe') out.probe = false;
@@ -135,15 +146,15 @@ async function probeChannel(url, resolveHost) {
 /* 主流程                                                              */
 /* ------------------------------------------------------------------ */
 
-function loadConfig() {
-  if (!existsSync(CONFIG_PATH)) {
-    console.error(`找不到配置文件：${CONFIG_PATH}`);
+function loadConfig(configPath) {
+  if (!existsSync(configPath)) {
+    console.error(`找不到配置文件：${configPath}`);
     console.error('可先复制模板：cp server/tv-channels.example.json server/tv-channels.local.json');
     process.exit(2);
   }
   let parsed;
   try {
-    parsed = JSON.parse(readFileSync(CONFIG_PATH, 'utf8'));
+    parsed = JSON.parse(readFileSync(configPath, 'utf8'));
   } catch (err) {
     console.error(`配置文件不是合法 JSON：${err.message}`);
     process.exit(2);
@@ -151,8 +162,50 @@ function loadConfig() {
   return readConfigShape(parsed);
 }
 
-function saveConfig(shape) {
-  writeFileSync(CONFIG_PATH, serializeConfig(shape), 'utf8');
+function saveConfig(configPath, shape) {
+  writeFileSync(configPath, serializeConfig(shape), 'utf8');
+}
+
+/**
+ * 解析配置落点，并把「仓库里那份」迁移到应用真正会读的位置
+ *
+ * 为什么需要迁移：应用读的是 userData（安装版）/ 仓库（开发）两处之一，
+ * 而用户此前维护的是仓库里那份。改落点后不迁移的话，用户会以为配置还在，
+ * 应用却读不到 —— 表现为「官方直达凭空消失」。
+ *
+ * @returns {{ target: object, migratedFrom: string|null }}
+ */
+function resolveTarget(explicit) {
+  const target = tvChannelsConfigTarget({ explicit, repoRoot: ROOT });
+  let migratedFrom = null;
+  if (!existsSync(target.configPath)) {
+    const repoConfig = resolve(ROOT, 'server', TV_CHANNELS_FILENAME);
+    if (target.source !== 'repo' && existsSync(repoConfig)) {
+      try {
+        mkdirSync(dirname(target.configPath), { recursive: true });
+        copyFileSync(repoConfig, target.configPath);
+        migratedFrom = repoConfig;
+      } catch (err) {
+        console.error(`迁移仓库配置到 ${target.configPath} 失败：${err.message}`);
+        process.exit(2);
+      }
+    } else {
+      // 连仓库里都没有 → 建一份空模板，让用户知道去哪儿填
+      ensureTvChannelsFile(target.configPath);
+    }
+  }
+  return { target, migratedFrom };
+}
+
+/** 落点的人类可读说明（打印出来，避免用户以为改的是另一份文件） */
+function describeTarget(target) {
+  const labels = {
+    explicit: '命令行指定',
+    env: '桌面应用 userData',
+    app: '已安装桌面版的 userData',
+    repo: '仓库目录'
+  };
+  return `${target.configPath}（${labels[target.source] || target.source}）`;
 }
 
 /** URL 里的签名参数不打印 —— 终端回滚、截图、日志都可能外泄 */
@@ -181,13 +234,22 @@ async function main() {
         '  node tools/refresh-tv-channels.mjs --set <id> <url>   替换某条频道的直链',
         '  node tools/refresh-tv-channels.mjs --add <名称> <url> 新增一条频道',
         '  node tools/refresh-tv-channels.mjs --m3u <路径>       从本地 M3U 导入（免签名）',
-        '  node tools/refresh-tv-channels.mjs --list             只列出配置，不联网'
+        '  node tools/refresh-tv-channels.mjs --list             只列出配置，不联网',
+        '  node tools/refresh-tv-channels.mjs --config <路径>    指定配置文件（文件或目录）'
       ].join('\n')
     );
     return;
   }
 
-  const shape = loadConfig();
+  const { target, migratedFrom } = resolveTarget(args.config);
+  const CONFIG_PATH = target.configPath;
+  console.log(`配置落点：${describeTarget(target)}`);
+  if (migratedFrom) {
+    console.log(`已把仓库里的配置迁移过来：${migratedFrom}`);
+    console.log('（应用读的是上面这个落点，以后改这一份即可）');
+  }
+
+  const shape = loadConfig(CONFIG_PATH);
 
   /* ---------- 写操作 ---------- */
   if (args.set || args.add || args.m3u) {
@@ -218,7 +280,7 @@ async function main() {
 
     let m3uFiles = shape.m3uFiles;
     if (args.m3u) {
-      const abs = resolve(ROOT, args.m3u);
+      const abs = resolve(target.root, args.m3u);
       if (!existsSync(abs)) {
         console.error(`M3U 文件不存在：${abs}`);
         process.exit(2);
@@ -228,20 +290,20 @@ async function main() {
       const merged = mergeImportedChannels(channels, imported);
       channels = merged.channels;
       /**
-       * 登记路径用**仓库相对路径**
+       * 登记路径用**相对配置落点基准目录**的写法
        *
        * 存绝对路径的话，换台机器/换个目录就失效了；而 m3uFiles 的读取逻辑
-       * （resolveM3uPath）本来就支持相对项目根目录的写法。
+       * （resolveM3uPath）本来就支持相对基准目录的写法。
        *
-       * 仓库外的路径一律拒绝登记：resolveM3uPath 只认仓库内的相对路径，
+       * 基准目录之外的一律拒绝登记：resolveM3uPath 只认基准目录内的相对路径，
        * 登记一个读不到的文件等于留一条永远失效的记录，反而误导排查。
        */
-      if (!abs.startsWith(ROOT + '/')) {
-        console.error(`M3U 文件必须在项目目录内：${abs}`);
-        console.error('（m3uFiles 只支持相对项目根目录的路径，避免换机后失效）');
+      if (!abs.startsWith(target.root + sep)) {
+        console.error(`M3U 文件必须位于 ${target.root} 内：${abs}`);
+        console.error('（m3uFiles 只支持相对基准目录的路径，避免换机后失效）');
         process.exit(2);
       }
-      const relPath = abs.slice(ROOT.length + 1);
+      const relPath = abs.slice(target.root.length + 1);
       const added = addM3uFile(m3uFiles, relPath);
       m3uFiles = added.m3uFiles;
       console.log(
@@ -251,7 +313,7 @@ async function main() {
       console.log('  免签名的 IPTV 直链通常能长期使用，比带签名的聚合源更省心。');
     }
 
-    saveConfig({ channels, m3uFiles, extra: shape.extra });
+    saveConfig(CONFIG_PATH, { channels, m3uFiles, extra: shape.extra });
     console.log(`\n已写入 ${CONFIG_PATH}`);
     console.log('服务按文件 mtime 热重载，无需重启。');
     if (args.probe) return await report(channels);
@@ -309,6 +371,7 @@ async function report(channels) {
     console.log('  ② 或改用免签名的本地 IPTV 列表（长期有效）：');
     console.log('       node tools/refresh-tv-channels.mjs --m3u server/iptv-sports.local.m3u');
     console.log('     （M3U 里用 #EXTINF 写频道名，系统会自动只保留体育频道）');
+    console.log('  提示：以上命令作用于上面打印的那个落点；换机器请加 --config <路径>。');
   }
   return dead.length ? 1 : 0;
 }

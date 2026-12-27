@@ -13,6 +13,7 @@ import { fileURLToPath } from "node:url";
 import { dirname, resolve, sep } from "node:path";
 import { makeHostResolver } from "./proxy.js";
 import { guardedFetch } from "../src/core/net-guard.js";
+import { ensureTvChannelsFile, tvChannelsConfigTarget } from "./tv-channels-paths.js";
 
 /**
  * 线路探测前的主机公网校验
@@ -102,12 +103,22 @@ export function resolveM3uPath(filePath, root = ROOT) {
   return abs;
 }
 
-export function loadTvChannelsFrom(
-  configPath = resolve(ROOT, "server/tv-channels.local.json"),
-  root = ROOT
-) {
+/**
+ * 保底频道配置的落点
+ *
+ * 桌面应用（Electron）注入 NIGHTOWL_USER_DATA → 读 userData 目录；
+ * 纯 Node / 仓库模式 → 读仓库内 server/tv-channels.local.json。
+ * 落点规则详见 server/tv-channels-paths.js（与维护工具共用同一份实现）。
+ */
+function tvChannelsTarget() {
+  return tvChannelsConfigTarget({ repoRoot: ROOT });
+}
+
+export function loadTvChannelsFrom(configPath, root) {
+  const target = configPath ? { configPath, root: root ?? ROOT } : tvChannelsTarget();
+  const { configPath: cfgPath, root: cfgRoot } = target;
   try {
-    const raw = readFileSync(configPath, "utf8");
+    const raw = readFileSync(cfgPath, "utf8");
     const parsed = JSON.parse(raw);
     const list = Array.isArray(parsed) ? parsed : parsed.channels;
     const result = Array.isArray(list) ? list.filter(c => c && c.id && c.url) : [];
@@ -115,7 +126,7 @@ export function loadTvChannelsFrom(
     const m3uFiles = !Array.isArray(parsed) && Array.isArray(parsed.m3uFiles) ? parsed.m3uFiles : [];
     const seen = new Set(result.map(c => c.url));
     for (const filePath of m3uFiles) {
-      const abs = resolveM3uPath(filePath, root);
+      const abs = resolveM3uPath(filePath, cfgRoot);
       if (!abs) continue;
       try {
         const m3uText = readFileSync(abs, "utf8");
@@ -157,17 +168,24 @@ function tvChannelsSignature(configPath, root) {
 }
 
 /** 按配置文件与 M3U 文件的 mtime 缓存/重载保底频道，更新本地文件无需重启服务 */
-export function createTvChannelsLoader(
-  configPath = resolve(ROOT, "server/tv-channels.local.json"),
-  root = ROOT
-) {
+export function createTvChannelsLoader(configPath, root) {
   let cache = { signature: null, channels: [] };
   return () => {
-    const signature = tvChannelsSignature(configPath, root);
+    const target = configPath ? { configPath, root: root ?? ROOT } : tvChannelsTarget();
+    let signature = tvChannelsSignature(target.configPath, target.root);
+    /**
+     * 桌面应用首次运行：userData 里还没有配置文件。
+     * 写一份空模板 —— 不写则「官方直达」静默为空，用户根本不知道该去哪里填；
+     * 写空列表（而不是复制带占位直链的 example）则不会凭空多出一条点开必然黑屏的假线路。
+     */
+    if (signature === "missing" && target.source === "env") {
+      ensureTvChannelsFile(target.configPath);
+      signature = tvChannelsSignature(target.configPath, target.root);
+    }
     if (signature !== cache.signature) {
       cache = {
         signature,
-        channels: signature === "missing" ? [] : loadTvChannelsFrom(configPath, root)
+        channels: signature === "missing" ? [] : loadTvChannelsFrom(target.configPath, target.root)
       };
     }
     return cache.channels;
@@ -749,6 +767,8 @@ export async function getLiveSourcesForMatch({ matchId, h, a, date, t, rules = {
     scrapeError,
     // 保底源失效清单（签名过期等）。非空时界面应明确提示，而不是让用户点了没反应
     tvChannelsDown: tvDown,
+    // 保底配置的落点路径：界面要告诉用户「官方直达」该去哪里填/更新
+    tvChannelsConfigPath: tvChannelsTarget().configPath,
     // 聚合站里没能匹配到球队的条目，用于持续补别名（含 MLB/NBA 等非足球噪声）
     unmatchedTeams: unmatchedTeams.slice(0, 30),
     lines: deduped

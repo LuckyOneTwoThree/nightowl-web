@@ -1464,9 +1464,14 @@ export default function PlayerStage({
     notices.push({ tone: 'warn', text: '同一对阵存在多个房间，已按开球时间选择，请确认画面', action: null });
   }
   if (liveInfo?.tvChannelsDown?.length && (live || isNearKickoff)) {
+    // 把保底配置的落点路径一并给出 —— 这是用户唯一能自助修复的线索
+    // （签名过期只能换直链，而直链要写进那个文件；安装版的文件在 userData 里）
+    const cfgPath = liveInfo.tvChannelsConfigPath;
     notices.push({
       tone: 'warn',
-      text: `官方直达暂不可用：${liveInfo.tvChannelsDown.join('、')}（签名已过期）。可改用下方官方平台。`,
+      text:
+        `官方直达暂不可用：${liveInfo.tvChannelsDown.join('、')}（签名已过期）。` +
+        `可改用下方官方平台${cfgPath ? `，或更新 ${cfgPath}` : ''}。`,
       action: null
     });
   }

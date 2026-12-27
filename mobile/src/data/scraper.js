@@ -593,6 +593,9 @@ export async function getLiveSourcesForMatch({ matchId, h, a, date, t, force = f
     scrapeError,
     // 保底源失效清单（签名过期等）。非空时界面应明确提示，而不是让用户点了没反应
     tvChannelsDown: tvDown,
+    // 保底配置的落点路径。手机端不内置签名保底频道（getTvSportsChannels 恒空），
+    // 没有配置文件可指，故恒为空串 —— 字段保留是为了与桌面端返回结构一致。
+    tvChannelsConfigPath: '',
     // 聚合站里没能匹配到球队的条目，用于持续补别名（含 MLB/NBA 等非足球噪声）
     unmatchedTeams: unmatchedTeams.slice(0, 30),
     lines: deduped
