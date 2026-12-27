@@ -1,7 +1,7 @@
 # 夜猫看台 · 二期演进 WBS 实施路线与验收测试计划
 
-> **状态**：📝 **待评审确认（确认后按阶段启动开发）**  
-> **前置基线**：现行主干 `d73c628`（桌面端 `npm run test:all` + `check:render` + `check:layout` 全绿，手机端 `npm run check` 全绿）。
+> **状态**：✅ **已落地（M1–M6 随 v0.3.0 发布；核对日期 2026-12-27）**  
+> **前置基线**：v0.3.0（`5fbeffd`，2026-12-27 发布，当前 `main` `fabfc30`）；M1–M6 于 `64a510e`（2026-11-15）落地。原开工前基线为 `d73c628`（桌面端 `npm run test:all` + `check:render` + `check:layout` 全绿，手机端 `npm run check` 全绿）。
 
 ---
 
