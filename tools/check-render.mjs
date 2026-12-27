@@ -677,9 +677,10 @@ app.whenReady().then(async () => {
     ok('★ 目标已在视口内时「情报」仍有高亮与焦点反馈',
       intelClicked && intelFeedback.hasFlash && intelFeedback.focused,
       JSON.stringify(intelFeedback));
-    await sleep(1150);
-    const intelFlashCleared = await win.webContents.executeJavaScript(
-      `!document.getElementById('intel-panel')?.classList.contains('locate-focus-flash')`
+    const intelFlashCleared = await waitFor(() =>
+      win.webContents.executeJavaScript(
+        `!document.getElementById('intel-panel')?.classList.contains('locate-focus-flash')`
+      )
     );
     ok('情报高亮自动收起', intelFlashCleared);
 
