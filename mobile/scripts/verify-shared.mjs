@@ -23,8 +23,21 @@ const serverFiles = [
   'rules.json',
 ];
 
+/**
+ * 换行归一化
+ *
+ * Windows runner 的 git checkout 默认把 LF 转成 CRLF（core.autocrlf=true），
+ * 于是「运行时重算出来的内容」与「checkout 回来的文件」字节不同 —— 内容其实
+ * 完全一样，却会被判成 drift。v0.3.0 发版时就是这么红的：
+ *   - drift: src/data/crests.ts（与 public/crests 不一致）
+ * 比较前统一成 LF，与平台无关。
+ */
+function normalizeEol(text) {
+  return String(text).replace(/\r\n/g, '\n');
+}
+
 async function sha256(file) {
-  return createHash('sha256').update(await readFile(file)).digest('hex');
+  return createHash('sha256').update(normalizeEol(await readFile(file, 'utf8'))).digest('hex');
 }
 
 async function listFiles(dir, prefix = '') {
@@ -111,7 +124,7 @@ try {
   // 映射必须与「按当前源重算」字节一致：手改 crests.ts 或忘同步都会露馅
   const expectedMap = buildCrestMapContent(sourceCrests);
   const actualMap = await readFile(crestMapFile, 'utf8');
-  if (expectedMap !== actualMap) {
+  if (normalizeEol(expectedMap) !== normalizeEol(actualMap)) {
     problems.push('drift: src/data/crests.ts（与 public/crests 不一致，请运行 npm run sync:crests）');
   }
 } catch {

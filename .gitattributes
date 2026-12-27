@@ -1,0 +1,31 @@
+# 换行符统一为 LF
+#
+# 为什么需要：
+#   Windows runner 的 git checkout 默认把 LF 转成 CRLF（core.autocrlf=true），
+#   于是「运行时重算出来的内容」与「checkout 回来的文件」字节不同 —— 内容其实
+#   完全一样，却被字节比对判成 drift。
+#   v0.3.0 发版时就是这个原因红的：
+#     - drift: src/data/crests.ts（与 public/crests 不一致）
+#   那次只有发版工作流跑在 Windows 上，ci.yml 跑在 ubuntu，所以本地与 CI 都看不出来。
+#
+# 修法是双保险：.gitattributes 让 checkout 不再转换换行符；
+# verify-shared 的比较本身也做换行归一化（即便有人关掉这层设置也不误报）。
+* text=auto eol=lf
+
+# 二进制文件不做任何转换
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.ico binary
+*.icns binary
+*.webp binary
+*.woff binary
+*.woff2 binary
+*.ttf binary
+*.otf binary
+*.exe binary
+*.dmg binary
+*.zip binary
+*.blockmap binary
+*.pdf binary
