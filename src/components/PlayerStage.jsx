@@ -859,7 +859,10 @@ export default function PlayerStage({
             setLineNotice(`${codecCheck.message} 已自动切换到备用线路（${autoSwitchRef.current.count}/2）`);
             setTimeout(() => {
               if (matchRef.current?.id !== currentMatchId) return;
-              if (activeLineIdRef.current !== line.id) return;
+              // 用选择序号守卫「用户没有手动切走」：上面刚 setActiveLineId(null)，
+              // 重渲染后 activeLineIdRef.current 已是 null，拿它和 line.id 比会恒早退。
+              // 手动换线 / 停播都会经 selectLine / stopPlayback 递增序号，仍然能阻止抢切。
+              if (seq !== selectSeqRef.current) return;
               selectLine(fallback.line);
             }, 600);
           }
