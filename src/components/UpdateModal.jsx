@@ -66,7 +66,8 @@ export default function UpdateModal({
         loading: false,
         checked: true,
         available: hasNew,
-        latestTag: data.tag_name,
+        // 存去掉 v 前缀的版本号：渲染处会统一补 v，与桌面端 info.version 口径一致
+        latestTag: latestTag || null,
         publishedAt: data.published_at ? data.published_at.slice(0, 10) : null,
         body: data.body || '无更新说明',
         downloadUrl: asset?.browser_download_url || data.html_url || RELEASES_PAGE_URL,
