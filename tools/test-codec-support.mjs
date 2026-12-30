@@ -16,7 +16,7 @@ import {
   precheckLineCodec,
   unsupportedCodecMessage
 } from '../src/core/codec-support.js';
-import { autoSwitchDecision, nextDirectLine } from '../src/core/line-switch.js';
+import { autoSwitchDecision, nextDirectLine, pickAutoPlayLine } from '../src/core/line-switch.js';
 
 let pass = 0;
 let fail = 0;
@@ -120,6 +120,49 @@ console.log('四、自动换线跳过本机解不了的线路');
   // 不传 canPlay 时行为不变（向后兼容）：按原始顺序取下一条
   const legacy = nextDirectLine(lines, 'hevc');
   ok('★ 不传 canPlay 时保持原有行为', legacy && legacy.id === 'h264', legacy?.id);
+}
+
+console.log('');
+console.log('五、自动起播优先本机可播线路');
+
+{
+  const canPlay = l => l.probeCodec !== 'hevc';
+  const lines = [
+    { id: 'hevc', url: 'https://a.com/1.m3u8', isDirect: true, probeOk: true, probeCodec: 'hevc' },
+    { id: 'h264', url: 'https://b.com/2.m3u8', isDirect: true, probeOk: true, probeCodec: 'h264' },
+    { id: 'h264b', url: 'https://c.com/3.m3u8', isDirect: true, probeOk: true, probeCodec: 'h264' }
+  ];
+  const pick = pickAutoPlayLine(lines, canPlay);
+  ok('★ 自动起播优先本机可播线路（跳过 HEVC）', pick?.id === 'h264', pick?.id);
+
+  const probeOrder = [
+    { id: 'h264-null', url: 'https://a.com/1.m3u8', isDirect: true, probeOk: null, probeCodec: 'h264' },
+    { id: 'h264-ok', url: 'https://b.com/2.m3u8', isDirect: true, probeOk: true, probeCodec: 'h264' },
+    { id: 'hevc-ok', url: 'https://c.com/3.m3u8', isDirect: true, probeOk: true, probeCodec: 'hevc' }
+  ];
+  const pickProbeOk = pickAutoPlayLine(probeOrder, canPlay);
+  ok('★ 可播线路内优先 probeOk === true', pickProbeOk?.id === 'h264-ok', pickProbeOk?.id);
+
+  const allUnplayable = [
+    { id: 'hevc1', url: 'https://a.com/1.m3u8', isDirect: true, probeOk: null, probeCodec: 'hevc' },
+    { id: 'hevc2', url: 'https://b.com/2.m3u8', isDirect: true, probeOk: true, probeCodec: 'hevc' }
+  ];
+  const fallback = pickAutoPlayLine(allUnplayable, canPlay);
+  ok('★ 全部不可播时仍回退返回一条（不返回 null）', fallback?.id === 'hevc2', JSON.stringify(fallback));
+
+  const deadFirst = [
+    { id: 'dead', url: 'https://a.com/1.m3u8', isDirect: true, probeOk: false, probeCodec: 'h264' },
+    { id: 'alive', url: 'https://b.com/2.m3u8', isDirect: true, probeOk: true, probeCodec: 'h264' }
+  ];
+  ok('★ probeOk === false 的死链不被选中', pickAutoPlayLine(deadFirst, canPlay)?.id === 'alive');
+  ok('★ 只有死链时不选中任何线路', pickAutoPlayLine([deadFirst[0]], canPlay) === null);
+
+  const noDirect = [
+    { id: 'embed', url: '', isDirect: false, probeOk: true, probeCodec: 'h264' },
+    { id: 'empty', url: '', isDirect: true, probeOk: true, probeCodec: 'h264' }
+  ];
+  ok('★ 无直链返回 null', pickAutoPlayLine(noDirect, canPlay) === null);
+  ok('★ 空列表返回 null', pickAutoPlayLine([], canPlay) === null);
 }
 
 console.log('');

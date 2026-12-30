@@ -30,6 +30,28 @@ export function nextDirectLine(lines, activeId, canPlay = null) {
 }
 
 /**
+ * 自动起播挑哪条直链
+ *
+ * 与 nextDirectLine 不同，这里没有「当前线路」可参照，只回答第一次起播选谁：
+ * 优先本机编码能播的线路（可播线路里再优先 probeOk === true），避免先选中
+ * HEVC 直链再走一遍编码预检失败 → 600ms 后换线的无效起播。
+ * 若所有直链本机都播不了，仍返回一条（优先探测可用的），让用户看到明确的编码错误提示。
+ * 探测到的死链（probeOk === false）不选；没有可用直链返回 null。
+ *
+ * @param {Array} lines
+ * @param {(line:object)=>boolean} [canPlay]
+ */
+export function pickAutoPlayLine(lines, canPlay = null) {
+  const direct = (lines || []).filter(l => l.isDirect && l.url && l.probeOk !== false);
+  if (!direct.length) return null;
+  if (canPlay) {
+    const playable = direct.filter(l => canPlay(l));
+    if (playable.length) return playable.find(l => l.probeOk === true) || playable[0];
+  }
+  return direct.find(l => l.probeOk === true) || direct[0];
+}
+
+/**
  * @param {object} opts
  * @param {Array} opts.lines
  * @param {string} opts.activeId

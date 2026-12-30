@@ -17,7 +17,7 @@ import { toast } from '../lib/toast.js';
 import { sourceUrlFor } from '../core/watch-sources.js';
 import { eventKey, shouldNotifyEvent } from '../core/live-events.js';
 import { liveEventNotification, fullTimeNotification } from '../core/notifications.js';
-import { autoSwitchDecision } from '../core/line-switch.js';
+import { autoSwitchDecision, pickAutoPlayLine } from '../core/line-switch.js';
 import { browserCodecEnv, precheckLineCodec, unsupportedCodecMessage } from '../core/codec-support.js';
 import { buildLineSuffixes } from '../core/line-labels.js';
 import { classifyFailureReason, isSystemicFailure, safeHost } from '../core/line-failure.js';
@@ -1208,10 +1208,8 @@ export default function PlayerStage({
 
         // 进行中的比赛若抓到可用直链且尚未起播，自动选中第一条起播
         if (autoPlay && stateRef.current === 'live' && available.length > 0 && !activeLineIdRef.current) {
-          // 服务端已探测过线路可用性：优先选明确可用的直链，跳过探测到的死链。
-          // 全都没探测结果时退回原行为（第一条直链），不能因为探测失败就没有自动起播。
-          const direct = available.filter(l => l.isDirect && l.url && l.probeOk !== false);
-          const pick = direct.find(l => l.probeOk === true) || direct[0];
+          // 优先本机编码能播的直链（可播里再优先探测可用的），避免先选中 HEVC 再走预检失败换线。
+          const pick = pickAutoPlayLine(available, canPlayLineRef.current);
           if (pick) selectLine(pick);
         }
       } catch (err) {
