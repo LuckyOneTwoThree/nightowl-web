@@ -787,7 +787,7 @@ export function createServer(rules = loadRules(), log = console, deps = {}) {
               if (saved.ok === true) {
                 recordChanges(fixtures, next, '手动同步', { runId: ++syncRunSeq });
                 // 单场重查只记这一场：别的待录场次这次根本没查，不能一起标成「已检查」。
-                // 仅 apply=true 且写盘成功时记录；dry-run 不写盘，也不写 score-checks.json。
+                // 写盘成功才记录；写盘失败与 dry-run 都不写 score-checks.json。
                 recordPendingChecks(checkedPendingIds(fixtures, result, { matchId }));
               }
               // 只有真正写盘成功才把新数据回传前端。
@@ -796,6 +796,8 @@ export function createServer(rules = loadRules(), log = console, deps = {}) {
             }
           } else if (apply) {
             written = { ok: true, changed: 0, note: '没有需要写入的补丁' };
+            // 上游可达但本轮无补丁，也已经查过这一轮；与后台路径同口径记录检查时间。
+            recordPendingChecks(checkedPendingIds(fixtures, result, { matchId }));
           }
 
           lastSync = {

@@ -1439,6 +1439,67 @@ console.log('二十七、★ /api/scores/sync dry-run 不写 score-checks.json�
 
 /* ================================================================== */
 console.log('');
+console.log('二十七·补、★ 手动同步 apply=true 零补丁时也记录 score-checks.json（NIGH-5）');
+{
+  const tmpDir = mkdtempSync(resolve(tmpdir(), 'nightowl-checks-zero-'));
+  const prevEnv = process.env.NIGHTOWL_USER_DATA;
+  process.env.NIGHTOWL_USER_DATA = tmpDir;
+  const rules = loadRules();
+  const silent = { log: () => {}, warn: () => {}, error: () => {} };
+  const sample = [{ id: 'PL-99-CHK', l: 'PL', r: 99, t: '2026-10-01T03:00', st: 'sched', h: 'ARS', a: 'MCI', tbd: false }];
+  const srv = createServer(rules, silent, {
+    backgroundSync: false,
+    loadFixtures: async () => sample,
+    syncScores: async () => ({
+      patches: new Map(),
+      errors: [],
+      stats: { done: 0 },
+      bySource: { espn: { ok: 1 } },
+      attempted: true,
+      truncated: false,
+      conflicts: [],
+      incompleteScore: [],
+      unmatched: []
+    }),
+    saveFixtures: () => ({ ok: true, path: resolve(tmpDir, 'fixtures.json'), bytes: 1 })
+  });
+  const checksPath = resolve(tmpDir, 'score-checks.json');
+  try {
+    const port = await new Promise((res, rej) => {
+      srv.listen(0, '127.0.0.1', () => res(srv.address().port));
+      srv.on('error', rej);
+    });
+    const postSync = body =>
+      fetch(`http://127.0.0.1:${port}/api/scores/sync`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+    let r = await postSync({ apply: false });
+    let j = await r.json();
+    ok('零补丁 dry-run 返回 200', r.status === 200 && j.dryRun === true);
+    ok('★ 零补丁 dry-run 仍不写 score-checks.json', !existsSync(checksPath), readdirSync(tmpDir).join(','));
+
+    r = await postSync({ apply: true });
+    j = await r.json();
+    ok('零补丁 apply 返回 200 且提示没有需要写入的补丁',
+      r.status === 200 && j.summary?.written?.note === '没有需要写入的补丁',
+      JSON.stringify(j.summary?.written));
+    ok('★ 零补丁 apply 写出 score-checks.json', existsSync(checksPath));
+    if (existsSync(checksPath)) {
+      const checks = JSON.parse(readFileSync(checksPath, 'utf8'));
+      ok('零补丁 apply 记录待录场次时间戳', typeof checks['PL-99-CHK'] === 'number', JSON.stringify(checks));
+    }
+    await new Promise(res => srv.close(res));
+  } finally {
+    if (prevEnv === undefined) delete process.env.NIGHTOWL_USER_DATA;
+    else process.env.NIGHTOWL_USER_DATA = prevEnv;
+    rmSync(tmpDir, { recursive: true, force: true });
+  }
+}
+
+/* ================================================================== */
+console.log('');
 console.log('二十八、★ 无开球时间的歧义事件记录为 unmatched（P2-5）');
 {
   const base = {
