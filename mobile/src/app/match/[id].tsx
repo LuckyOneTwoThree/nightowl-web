@@ -282,7 +282,7 @@ export default function MatchScreen() {
     // 栈里被播放器/另一场比赛盖住时暂停轮询：否则旧详情页在后台每 30s 继续请求。
     !focused
   );
-  const liveEvents = live.data?.events;
+  const liveSnapshotData = live.data;
   const prevLiveEvents = useRef(new Set<string>());
   const liveInitFor = useRef<string | null>(null);
 
@@ -294,14 +294,15 @@ export default function MatchScreen() {
   }, [match?.id]);
 
   useEffect(() => {
-    if (!match || !liveEvents?.length) return;
+    if (!match || !liveSnapshotData || liveSnapshotData.ok !== true) return;
+    const events = Array.isArray(liveSnapshotData.events) ? liveSnapshotData.events : [];
     if (liveInitFor.current !== match.id) {
       liveInitFor.current = match.id;
-      prevLiveEvents.current = new Set(liveEvents.map(eventKey));
+      prevLiveEvents.current = new Set(events.map(eventKey));
       return;
     }
     const next = new Set(prevLiveEvents.current);
-    for (const event of liveEvents) {
+    for (const event of events) {
       const key = eventKey(event);
       if (next.has(key)) continue;
       // 基线无条件记录：静默期到达的事件不因之后「揭晓」而补发（与桌面口径一致）
@@ -313,7 +314,7 @@ export default function MatchScreen() {
       }
     }
     prevLiveEvents.current = next;
-  }, [liveEvents, match, prefs.notifyLiveEvents, scoreVisible]);
+  }, [liveSnapshotData, match, prefs.notifyLiveEvents, scoreVisible]);
 
   useEffect(() => {
     if (!eventNote) return undefined;
