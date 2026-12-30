@@ -418,8 +418,10 @@ export async function probeLine(
       width: null,
       height: null,
       bitrateKbps: null,
+      codec: null,
       qualityTier: null,
-      qualityLabel: null
+      qualityLabel: null,
+      qualityResolved: false
     };
   } finally {
     clearTimeout(timer);

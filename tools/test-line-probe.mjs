@@ -60,6 +60,8 @@ console.log('一、单条探测判据');
 
   const slow = await probeLine('https://live.example.com/slow.m3u8', { fetchFn: ff });
   ok('★ 超时 → 未知（不误判为死链）', slow.ok === null && slow.reason === 'timeout', JSON.stringify(slow));
+  ok('★ 超时结果结构与正常返回一致（codec=null / qualityResolved=false）',
+    slow.codec === null && slow.qualityResolved === false, JSON.stringify(slow));
 
   // status 区分「源站没有」与「本地拦截」——两者都播不了，但对用户的解释完全不同
   ok('可用线路 status=ok', good.status === 'ok', JSON.stringify(good.status));
