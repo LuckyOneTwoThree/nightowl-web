@@ -7,6 +7,7 @@ import {
   snoozeStopLoss,
   stopLossNightKey
 } from '../core/stop-loss.js';
+import { sleepProfileFromPrefs } from '../core/sleep.js';
 import { loadStopLossStates, saveStopLossStates } from '../components/stop-loss-storage.js';
 
 /**
@@ -20,7 +21,7 @@ import { loadStopLossStates, saveStopLossStates } from '../components/stop-loss-
  * @param {string|null} p.activeMatchId  当前选中场次 id（切场时收起旧提示）
  * @param {object|null} p.activeMatch    当前选中场次对象
  * @param {number} p.clockTs             30 秒粒度时钟
- * @param {object} p.prefs               偏好（sleepEnabled / sleepWakeTime / sleepMinHours）
+ * @param {object} p.prefs               偏好（sleepEnabled / sleepWakeTime / sleepMinHours / sleepWeekendEnabled / sleepWeekendWakeTime）
  * @param {boolean} p.blocked           任一全屏浮层打开时禁止弹出
  * @param {Function} p.addWatchLater     加补看队列
  * @param {Function} p.markWatchLaterWatched 标记已看
@@ -57,15 +58,12 @@ export function useStopLoss({
   }, [activeMatchId]);
 
   // 到达止损点且比赛未结束 → 弹提示
+  // biome-ignore lint/correctness/useExhaustiveDependencies: 只读取 sleep 相关偏好；依赖按具体字段列出，prefs 其他字段变化不重跑
   useEffect(() => {
     if (!activeMatch || !prefs.sleepEnabled || stopLossContext || blocked) return;
     const night = stopLossNightKey(activeMatch);
     if (!night) return;
-    const profile = {
-      enabled: true,
-      wakeTime: prefs.sleepWakeTime,
-      minSleep: prefs.sleepMinHours
-    };
+    const profile = sleepProfileFromPrefs(prefs);
     const prompt = shouldStopLossPrompt(activeMatch, profile, clockTs, stopLossStates[night]);
     if (!prompt) return;
     setStopLossContext({ ...prompt, match: activeMatch });
@@ -73,6 +71,7 @@ export function useStopLoss({
     commitStopLoss(night, markStopLossPrompted(stopLossStates[night]));
   }, [
     activeMatch, clockTs, prefs.sleepEnabled, prefs.sleepWakeTime, prefs.sleepMinHours,
+    prefs.sleepWeekendEnabled, prefs.sleepWeekendWakeTime,
     stopLossStates, stopLossContext, blocked, commitStopLoss
   ]);
 

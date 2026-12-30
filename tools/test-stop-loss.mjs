@@ -14,6 +14,7 @@ import {
   stopLossNightKey
 } from '../src/core/stop-loss.js';
 import { ts } from '../src/core/engine.js';
+import { sleepProfileFromPrefs, stopLossAt } from '../src/core/sleep.js';
 
 let pass = 0;
 let fail = 0;
@@ -80,6 +81,37 @@ ok('最多推迟一次后不再提示',
 
 ok('非法状态归一为 idle',
   normalizeStopLossState({ status: 'wat', snoozeUntil: 'x' }).status === 'idle');
+
+console.log('');
+console.log('三、周末作息');
+const weekendPrefs = {
+  sleepEnabled: true,
+  sleepWakeTime: '07:30',
+  sleepMinSleep: 7,
+  sleepWeekendEnabled: true,
+  sleepWeekendWakeTime: '09:00',
+  sleepMinHours: 7
+};
+const weekendProfile = sleepProfileFromPrefs(weekendPrefs);
+const weekdayProfile = sleepProfileFromPrefs({ ...weekendPrefs, sleepWeekendEnabled: false });
+const weekdayStop = stopLossAt(match.t, weekdayProfile);
+const weekendStop = stopLossAt(match.t, weekendProfile);
+ok('周末档案读取 sleepMinHours',
+  weekendProfile.minSleep === 7 && weekendProfile.weekendEnabled === true);
+ok('比赛所属夜为周五夜（周末夜）',
+  stopLossNightKey(match) === '2026-10-30' && weekendStop?.isWeekendNight === true);
+ok('工作日档案止损点为 00:00',
+  weekdayStop?.stopAt === ts('2026-10-31T00:00'), `stopAt=${weekdayStop?.stopAt}`);
+ok('周末档案止损点推迟 1.5h 到 01:30',
+  weekendStop?.stopAt === ts('2026-10-31T01:30') &&
+    weekendStop.stopAt - weekdayStop.stopAt === 90 * 60 * 1000,
+  `stopAt=${weekendStop?.stopAt}`);
+ok('周末档案 01:00 不提示',
+  shouldStopLossPrompt(match, weekendProfile, ts('2026-10-31T01:00'), null) === null);
+ok('周末档案 01:31 提示',
+  shouldStopLossPrompt(match, weekendProfile, ts('2026-10-31T01:31'), null)?.night === '2026-10-30');
+ok('未启用周末时 01:00 仍提示',
+  shouldStopLossPrompt(match, weekdayProfile, ts('2026-10-31T01:00'), null)?.night === '2026-10-30');
 
 console.log('');
 console.log('────────────────────────────────────────────────────');
