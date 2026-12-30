@@ -126,7 +126,8 @@ console.log('一、今晚视图');
       mk('syn-live', '2026-11-03T03:00'),
       mk('syn-future', '2026-11-03T22:00'),
       mk('syn-tbd', '2026-11-04T02:00', 'sched', { tbd: true }),
-      mk('syn-pp', '2026-11-04T02:00', 'pp')
+      mk('syn-pp', '2026-11-04T02:00', 'pp'),
+      mk('syn-pp-tbd', '2026-11-04T02:00', 'pp', { tbd: true })
     ];
     const sg = groupTonight(slice, AT);
     const ids = arr => arr.map(m => m.id).sort().join(',');
@@ -135,8 +136,13 @@ console.log('一、今晚视图');
     ok('合成切片：进行中进 live', ids(sg.live) === 'syn-live', ids(sg.live));
     ok('合成切片：未开赛进 upcoming', sg.upcoming.some(m => m.id === 'syn-future'), ids(sg.upcoming));
     ok('合成切片：tbd 不进入 live/finished', ![...sg.live, ...sg.finished].some(m => m.tbd), ids([...sg.live, ...sg.finished]));
-    ok('合成切片：tbd/pp 归 upcoming', ['syn-tbd', 'syn-pp'].every(id => sg.upcoming.some(m => m.id === id)), ids(sg.upcoming));
+    ok('合成切片：tbd/pp 归 upcoming', ['syn-tbd', 'syn-pp', 'syn-pp-tbd'].every(id => sg.upcoming.some(m => m.id === id)), ids(sg.upcoming));
     ok('合成切片：分区不丢不重', sg.live.length + sg.upcoming.length + sg.finished.length === slice.length);
+    const synTbd = slice.find(m => m.id === 'syn-tbd');
+    const synPpTbd = slice.find(m => m.id === 'syn-pp-tbd');
+    ok('合成切片：tbd 的 stateOf 仍是 tbd', stateOf(synTbd, AT) === 'tbd', stateOf(synTbd, AT));
+    ok('★ 合成切片：pp+tbd 的 stateOf 是 pp（延期优先于待定）',
+      stateOf(synPpTbd, AT) === 'pp', stateOf(synPpTbd, AT));
   }
 }
 
@@ -965,6 +971,25 @@ console.log('十一、★ 今夜状态计数与无 Hero 文案（「今夜无赛
   ], NOW2);
   ok('全 tbd 计入 tbd 而非 upcoming', tbdOnly.tbd === 2 && tbdOnly.upcoming === 0, JSON.stringify(tbdOnly));
   ok('★ 全 tbd 文案说「开球时间待定」', nightHeadline(tbdOnly).title.includes('待定'), nightHeadline(tbdOnly).title);
+
+  // 延期且保留 tbd 的场次：展示状态是「延期」，不能计入待定、也不能把夜晚文案说成开球时间待定
+  const ppTbd = nightStateOf([
+    mkSched('PT1', { st: 'pp', tbd: true, t: '2026-11-01T21:00' })
+  ], at);
+  ok('★ pp+tbd 计入 upcoming 而非 tbd', ppTbd.upcoming === 1 && ppTbd.tbd === 0, JSON.stringify(ppTbd));
+  ok('★ pp+tbd 计数守恒',
+    ppTbd.live + ppTbd.upcoming + ppTbd.tbd + ppTbd.finished + ppTbd.pending === ppTbd.total,
+    JSON.stringify(ppTbd));
+  ok('★ 仅 pp+tbd 的夜晚不报「开球时间待定」',
+    !nightHeadline(ppTbd).title.includes('待定'), nightHeadline(ppTbd).title);
+
+  const mixedPpTbd = nightStateOf([
+    mkSched('PT2', { st: 'pp', tbd: true, t: '2026-11-01T21:00' }),
+    mkSched('T5', { tbd: true, t: '2026-11-02T04:00' })
+  ], at);
+  ok('★ 混合夜：pp+tbd 计 upcoming，真 tbd 仍计 tbd',
+    mixedPpTbd.upcoming === 1 && mixedPpTbd.tbd === 1 && mixedPpTbd.total === 2,
+    JSON.stringify(mixedPpTbd));
 
   const mixed = nightStateOf([
     { id: 'D1', l: 'PL', t: '2026-11-01T21:00', st: 'done', sc: '1-0', h: 'X1', a: 'Y1' },

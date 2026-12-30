@@ -127,11 +127,13 @@ export function nightStateOf(slice, nowTs) {
   const safeNow = toTs(nowTs);
   const groups = groupTonight(list, safeNow);
   const finished = groups.finished.filter(m => E.matchState(m, safeNow) === 'finished').length;
+  // 延期场次即使保留了 tbd 也不再算「待定」，否则混合夜会误报「开球时间待定」。
+  const isTbd = m => m.tbd && m.st !== 'pp';
   const state = {
     total: list.length,
     live: groups.live.length,
-    upcoming: groups.upcoming.filter(m => !m.tbd).length,
-    tbd: list.filter(m => m.tbd).length,
+    upcoming: groups.upcoming.filter(m => !isTbd(m)).length,
+    tbd: list.filter(isTbd).length,
     finished,
     pending: groups.finished.length - finished
   };
@@ -639,6 +641,8 @@ export function sameNightLighterPicks(m, prefs, limit = 50, nowTs = Date.now(), 
 }
 
 export function stateOf(m, nowTs) {
+  // 延期优先于待定：pp 场次可能保留 tbd（原占位时间仍未确认），但展示上它已是延期。
+  if (m?.st === 'pp') return 'pp';
   // tbd 的 t 是整轮占位时间；它没有真实开球时刻，不能推导成 live/finished。
   if (m?.tbd) return 'tbd';
   return E.matchState(m, nowTs);

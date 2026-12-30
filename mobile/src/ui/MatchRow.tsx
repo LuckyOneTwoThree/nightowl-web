@@ -70,7 +70,8 @@ export const MatchRow = memo(function MatchRow({
 
   const homeFollowed = prefs.followedTeams.includes(match.h);
   const awayFollowed = prefs.followedTeams.includes(match.a);
-  const isTbd = !!match.tbd;
+  const tbdTime = !!match.tbd;
+  const isTbd = tbdTime && state !== 'pp';
   const score = isDone && match.sc && /^\d+-\d+$/.test(match.sc) ? match.sc : null;
   const hasScore = !!score;
   const [homeScore, awayScore] = score ? score.split('-') : [];
@@ -121,8 +122,8 @@ export const MatchRow = memo(function MatchRow({
       }}
       accessibilityRole="button"
       accessibilityLabel={`${teamName(match.h)} 对 ${teamName(match.a)}，${leagueName(match.l)}，${
-        isTbd ? '时间待定' : hm(match.t)
-      }，${stateLabel}${isTbd ? '' : `，夜猫指数 ${index.toFixed(1)}`}`}
+        state === 'pp' ? '延期' : tbdTime ? '时间待定' : hm(match.t)
+      }，${stateLabel}${isTbd || state === 'pp' ? '' : `，夜猫指数 ${index.toFixed(1)}`}`}
       accessibilityHint="双击查看比赛详情"
       style={({ pressed }) => [
         styles.row,
@@ -138,15 +139,15 @@ export const MatchRow = memo(function MatchRow({
         ]}
       />
       <View style={styles.timeCol}>
-        {showDate && !isTbd ? (
+        {showDate && !tbdTime ? (
           <Text style={styles.dateMini} numberOfLines={1}>
             {zhDate(match.t.slice(0, 10))}
           </Text>
         ) : null}
-        <Text style={styles.time}>{isTbd ? '--:--' : hm(match.t)}</Text>
+        <Text style={styles.time}>{tbdTime ? '--:--' : hm(match.t)}</Text>
         <Text style={styles.league} numberOfLines={1}>
           {leagueName(match.l)}
-          {showTier && !isTbd ? (
+          {showTier && !tbdTime ? (
             <Text style={[styles.tierInline, { color: tColor }]}>{` · ${tier.label}`}</Text>
           ) : null}
         </Text>

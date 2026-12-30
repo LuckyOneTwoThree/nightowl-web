@@ -34,11 +34,12 @@ export const DATA_STATE = Object.freeze({
  */
 export function matchDataState(match, nowTs = Date.now()) {
   if (!match) return DATA_STATE.NONE;
+  // 延期优先于待定：pp 场次可能保留 tbd（原占位时间仍未确认），但数据说明应是「已延期」。
+  if (match.st === 'pp') return DATA_STATE.POSTPONED;
   if (match.tbd) return DATA_STATE.TBD;
 
   const hasScore = !!parseScore(match.sc);
   if (isFinished(match)) return hasScore ? DATA_STATE.OK : DATA_STATE.MISSING;
-  if (match.st === 'pp') return DATA_STATE.POSTPONED;
   if (hasScore) return DATA_STATE.OK; // 极端情况：状态未同步但比分已在
 
   const kick = ts(match.t);

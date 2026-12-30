@@ -51,6 +51,9 @@ console.log('一、状态判定');
   ok('★ 恰好在 24 小时边界内仍算待同步', matchDataState(m(), END + MISSING_AFTER_MS - 1000) === DATA_STATE.PENDING);
   ok('时间待定 → tbd', matchDataState(m({ tbd: true }), NOW) === DATA_STATE.TBD);
   ok('延期 → postponed', matchDataState(m({ st: 'pp' }), NOW) === DATA_STATE.POSTPONED);
+  ok('★ 延期且原为待定 → postponed（延期优先于待定）',
+    matchDataState(m({ st: 'pp', tbd: true }), NOW) === DATA_STATE.POSTPONED,
+    matchDataState(m({ st: 'pp', tbd: true }), NOW));
   ok('状态未同步但已有比分 → 仍算已同步', matchDataState(m({ sc: '1-1' }), NOW) === DATA_STATE.OK);
   ok('★ 带空格/冒号的比分同样识别为已同步', matchDataState(m({ st: 'done', sc: '2 - 1' }), NOW) === DATA_STATE.OK && matchDataState(m({ st: 'done', sc: '2:1' }), NOW) === DATA_STATE.OK);
   ok('非法比分不误判为已同步', matchDataState(m({ st: 'done', sc: 'x-y' }), NOW) === DATA_STATE.MISSING);

@@ -50,6 +50,7 @@ const MatchRow = memo(function MatchRow({
   index = null
 }) {
   const live = state === 'live';
+  const postponed = state === 'pp' || m.st === 'pp';
   const minute = live ? liveMinute(ts(m.t), now) : 0;
   const homeFollowed = followedTeams.includes(m.h);
   const awayFollowed = followedTeams.includes(m.a);
@@ -123,7 +124,7 @@ const MatchRow = memo(function MatchRow({
           <div className="flex items-center gap-2">
             <span className="shrink-0 text-xs text-text-muted">{leagueName(m.l)}</span>
             {dateLabel && <span className="shrink-0 text-xs text-text-faint">{dateLabel}</span>}
-            {m.tbd ? (
+            {postponed ? null : m.tbd ? (
               <span className="shrink-0 text-xs text-text-faint">待定</span>
             ) : (
               showSleep && <SleepBadge match={m} compact />
@@ -136,7 +137,7 @@ const MatchRow = memo(function MatchRow({
                   <LiveDot />
                   <span className="font-num text-xs font-semibold tabular-nums text-live">{minute}′</span>
                 </span>
-              ) : m.tbd ? (
+              ) : m.tbd && !postponed ? (
                 /* tbd 的开球时间是整轮占位值，据此算出的指数不是这场比赛的指数。
                    行内已经有「待定」标记，这里不再给一个看起来确定的分数。 */
                 null
@@ -150,7 +151,7 @@ const MatchRow = memo(function MatchRow({
                 <ScoreText
                   match={m}
                   stalePending={state === 'ended_pending' && !!now && Date.now() - (ts(m.t) + MATCH_DURATION_MS) > 24 * 3600000}
-                  state={state}
+                  state={postponed ? 'pp' : state}
                   revealed={revealed}
                   spoilerFree={spoilerFree}
                   onReveal={() => onReveal?.(m.id)}
