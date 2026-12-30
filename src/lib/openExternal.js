@@ -20,7 +20,15 @@ async function tryOpen(url) {
     }
   }
   try {
-    const win = window.open(url, '_blank', 'noopener,noreferrer');
+    // 不能把 noopener 写进 features：按 HTML 规范，features 含 noopener 时
+    // window.open 恒返回 null，新标签页其实已经打开却会被误判成被拦截。
+    // 先拿到窗口引用，再立即断开 opener，同样能防止 tabnabbing。
+    const win = window.open(url, '_blank');
+    try {
+      if (win) win.opener = null;
+    } catch {
+      /* 断开失败不影响「已打开」的结果 */
+    }
     return !!win;
   } catch {
     return false;
